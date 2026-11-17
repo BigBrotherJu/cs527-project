@@ -46,6 +46,15 @@ ARMS = {
 }
 TOOLS = ("run_tests", "bench", "profile")
 
+# Options of profile_task.py an agent may pass, per profile mode. Anything
+# else (e.g. --save, which would let the summary arm read the full report) is
+# refused.
+PROFILE_OPTIONS = {
+    "select": {"--shape", "--shapes", "--section", "--metrics", "--set"},
+    "full": {"--shape", "--shapes"},
+    "summary": {"--shape", "--shapes"},
+}
+
 # mini-swe-agent's prompt tells agents to prefix commands with a cd; the tools
 # always run in the repo, so a leading "cd DIR &&" (or ";") is dropped.
 CD_PREFIX_RE = re.compile(r"^\s*(cd\s+\S+\s*(&&|;)\s*)+")
@@ -166,6 +175,15 @@ class GpuToolEnvironment(DockerEnvironment):
     def _run_tool(self, argv, rec):
         name = argv[0]
         mode = ARMS[self.arm][1]
+        if name == "profile":
+            options = {x.split("=")[0] for x in argv[1:]
+                       if x.startswith("-")}
+            refused = sorted(options - PROFILE_OPTIONS[mode])
+            if refused:
+                self._log({**rec, "refused": refused}, 2)
+                allowed = " ".join(sorted(PROFILE_OPTIONS[mode]))
+                return _result(f"profile: unknown option {refused[0]} "
+                               f"(options: {allowed})", 2)
         t0 = time.time()
 
         build = subprocess.run(

@@ -1,7 +1,8 @@
-"""Count test outcomes in an eval_correctness.py result dir and, optionally,
+"""Count test outcomes in a correctness.py result dir and, optionally,
 compare them per test against a baseline result dir from the same architecture.
 
-    python3 -m benchmark.test_counts <out_dir> [--base <base_out_dir>]
+    python3 -m benchmark.evaluation.test_counts <out_dir>
+        [--base <base_out_dir>]
 
 Reads <out_dir>/{visible,hidden}_tests.xml (JUnit) and writes
 <out_dir>/test_counts.json. Tests skip themselves on GPUs they do not support,

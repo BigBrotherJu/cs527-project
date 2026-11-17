@@ -26,7 +26,8 @@ from pathlib import Path
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    # No abbreviations: gpu_tools.py checks the agent's options by full name.
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("mode", choices=["select", "full"])
     ap.add_argument("kernel")
     ap.add_argument("--shape")

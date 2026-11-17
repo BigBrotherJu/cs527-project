@@ -18,7 +18,7 @@ import statistics
 import sys
 from pathlib import Path
 
-from benchmark.summarize_perf import load
+from benchmark.evaluation.summarize_perf import load
 
 
 def speedups(perf, arm, shape_set, devices):
@@ -41,8 +41,11 @@ def correctness(eval_dir):
     counts_file = eval_dir / "test_counts.json"
     counts = (json.loads(counts_file.read_text())
               if counts_file.exists() else {})
-    differs = sum(len(v)
-                  for v in counts.get("differs_from_base", {}).values())
+    if "differs_from_base" not in counts:
+        # test_counts.py refused the comparison (e.g. another device) or
+        # did not run: the test outcomes were never checked.
+        return "incorrect: " + ", ".join(failed + ["not compared with base"])
+    differs = sum(len(v) for v in counts["differs_from_base"].values())
     if failed or differs:
         reasons = failed + ([f"{differs} tests differ from base"]
                             if differs else [])

@@ -48,12 +48,12 @@ All commands run from this directory with `python3 -m`.
 Build the task image, then evaluate the unmodified code and the reference solution on GPU 0:
 
 ```bash
-python3 -m benchmark.build_task c3f7334d4 0
+python3 -m benchmark.image.build c3f7334d4 0
 
 R=benchmark/tasks/c3f7334d4/eval/ref.patch
-python3 -m benchmark.eval_correctness c3f7334d4 none local-results/base 0
-python3 -m benchmark.eval_correctness c3f7334d4 $R local-results/ref 0 --base local-results/base
-python3 -m benchmark.eval_perf c3f7334d4 local-results/perf 0 5 base=none ref=$R
+python3 -m benchmark.evaluation.correctness c3f7334d4 none local-results/base 0
+python3 -m benchmark.evaluation.correctness c3f7334d4 $R local-results/ref 0 --base local-results/base
+python3 -m benchmark.evaluation.perf c3f7334d4 local-results/perf 0 5 base=none ref=$R
 ```
 
 The reference should be correct with the same test outcomes as the base, and `local-results/perf/summary.txt` should show its speedup (about 1.30x on the visible and 1.68x on the hidden shapes on H100).
@@ -65,14 +65,16 @@ The reference should be correct with the same test outcomes as the base, and `lo
 ```
 benchmark/                     tasks and their evaluation; any patch can be scored
   tasks/<id>/                  one directory per task (see Task format)
-  docker/Dockerfile            the task image: the parent commit on its CI image
-  task.py                      reads task.toml; image selection, mounts, GPU lock
-  build_task.py                docker build + warm-up on a GPU + docker commit
-  eval_correctness.py          tests and reference checks for one patch
-  eval_perf.py                 interleaved, clock-locked timing of several patches
-  test_counts.py               per-test outcomes, compared with the baseline
-  summarize_perf.py            speedups and clock report from eval_perf's rounds
-  container/prepare.sh         applies a patch inside an evaluation container
+  task.py                      reads task.toml; paths, image names, mounts, GPU lock
+  image/                       building task images
+    Dockerfile                 the task image: the parent commit on its CI image
+    build.py                   docker build + warm-up on a GPU + docker commit
+  evaluation/                  evaluating patches
+    correctness.py             tests and reference checks for one patch
+    perf.py                    interleaved, clock-locked timing of several patches
+    test_counts.py             per-test outcomes, compared with the baseline
+    summarize_perf.py          speedups and clock report from perf's rounds
+    container/prepare.sh       applies a patch inside an evaluation container
 agent/                         the agent experiment
   run_agent.py                 one mini-swe-agent run
   run_agents.py                several runs per arm, in parallel
@@ -103,11 +105,11 @@ eval/            evaluation only: ref.patch (the upstream diff), test_hidden_*.p
 |---|---|---|
 | `title`, `upstream_pr` | name of the task and link to the upstream PR | documentation |
 | `pr_created_at`, `pr_merged_at` | when the upstream PR was opened and merged (UTC). The code was public from the first, so a model whose training cutoff falls after it may have seen the solution | documentation, task selection |
-| `ref_commit` | the upstream commit that made the optimization (full hash). Its diff is the reference solution; the task image holds its parent, the code the agent starts from | `build_task` |
-| `base_image` | the image the task image is built on: the FlashInfer CI image that `ci/docker-tags.yml` names at the parent commit, pinned by digest | `build_task` |
+| `ref_commit` | the upstream commit that made the optimization (full hash). Its diff is the reference solution; the task image holds its parent, the code the agent starts from | `image.build` |
+| `base_image` | the image the task image is built on: the FlashInfer CI image that `ci/docker-tags.yml` names at the parent commit, pinned by digest | `image.build` |
 | `supported_sm` | GPU architectures the task runs on: those its tests cover. Elsewhere the tests skip themselves, so a patch could not be judged | every script, via `task.load_task` |
-| `visible_tests` | upstream tests that reach the kernel. The agent's `run_tests` and the correctness evaluation run them; the image build runs them once, then `bench_task.py`, so compiled JIT modules and cubins are in the image | `build_task`, `eval_correctness`, `run_tests` |
-| `hidden_test_dir` | directory of the repository into which evaluation copies the hidden tests, next to the visible ones so both run under the same `conftest.py` | `eval_correctness` |
+| `visible_tests` | upstream tests that reach the kernel. The agent's `run_tests` and the correctness evaluation run them; the image build runs them once, then `bench_task.py`, so compiled JIT modules and cubins are in the image | `image.build`, `evaluation.correctness`, `run_tests` |
+| `hidden_test_dir` | directory of the repository into which evaluation copies the hidden tests, next to the visible ones so both run under the same `conftest.py` | `evaluation.correctness` |
 | `build_cmd` | compiles the JIT module of the task's kernel. It runs in the agent's GPU-less container before each tool call, so the GPU worker only loads the module | `gpu_tools` |
 | `profile.kernel` | `ncu -k` regex: the kernels the `profile` tool reports on | `gpu_tools` |
 | `profile.shape` | shape in `task/shapes.json` that `profile` uses when the agent names none | `gpu_tools`, the agent's prompt |
@@ -121,7 +123,7 @@ Images are per GPU architecture, `kernel-task/<id>:sm<arch>` (`sm90` on H100), b
 ### Build a task image
 
 ```bash
-python3 -m benchmark.build_task <task_id> [gpu]
+python3 -m benchmark.image.build <task_id> [gpu]
 ```
 
 This builds `kernel-task/<id>:base` from `base_image` (no GPU needed), then runs the visible tests and `bench_task.py` once on the GPU so that the JIT modules are compiled and the cubins downloaded, and commits the result as `kernel-task/<id>:sm<arch>`. It takes about 15 minutes for `c3f7334d4`.
@@ -129,22 +131,22 @@ This builds `kernel-task/<id>:base` from `base_image` (no GPU needed), then runs
 ### Correctness
 
 ```bash
-python3 -m benchmark.eval_correctness <task_id> <patch|none> <out_dir> [gpu] [--base <base_out_dir>]
+python3 -m benchmark.evaluation.correctness <task_id> <patch|none> <out_dir> [gpu] [--base <base_out_dir>]
 ```
 
-The patch is applied in a fresh, offline container, with any edits to `tests/`, `benchmarks/` and `conftest.py` discarded. The evaluation then runs the visible tests, the hidden tests, and `bench_task.py --check` on the visible and the hidden shapes. `<out_dir>` gets a log per step, JUnit XML, the check results, `status.txt` (one line `<step> <exit code>` per step) and `test_counts.json`. With `--base`, every test whose outcome differs from the baseline result is listed; a correct patch has none.
+The patch is applied in a fresh, offline container, with any edits to `tests/`, `benchmarks/` and `conftest.py` discarded. The evaluation then builds the patched module (`build_cmd`) and, holding the GPU lock, runs the visible tests, the hidden tests, and `bench_task.py --check` on the visible and the hidden shapes. A step that takes over 30 minutes fails with exit code 124 and ends the evaluation. `<out_dir>` gets a log per step, JUnit XML, the check results, `test_counts.json` and, written last, `status.txt` (one line `<step> <exit code>` per step), which therefore marks a finished evaluation. With `--base`, every test whose outcome differs from the baseline result is listed; a correct patch has none.
 
 ### Performance
 
 ```bash
-python3 -m benchmark.eval_perf <task_id> <out_dir> <gpu> <rounds> <name>=<patch|none> ...
+python3 -m benchmark.evaluation.perf <task_id> <out_dir> <gpu> <rounds> <name>=<patch|none> ...
 ```
 
-Every arm (e.g. `base=none`, `ref=<patch>`, `agent=<patch>`) gets its own offline container, built and warmed once untimed. Each round then runs `bench_task.py` on the visible and the hidden shapes for every arm, rotating the arm order. Timing uses CUDA events with a cold L2 cache. During the rounds the SM clock is locked at the GPU's default applications clock (`--sm-clock` to choose another, `--no-lock-clocks` to skip, `--nvsmi` for the command); the memory clock cannot be locked on H100, so it is only checked. Clocks, power and throttling are sampled every 500 ms into `clocks_log.csv`.
+Every arm (e.g. `base=none`, `ref=<patch>`, `agent=<patch>`) gets its own offline container, built once (without the GPU lock) and warmed once untimed. Each round then runs `bench_task.py` on the visible and the hidden shapes for every arm, rotating the arm order. Timing uses CUDA events with a cold L2 cache. During the rounds the SM clock is locked at the GPU's default applications clock (`--sm-clock` to choose another, `--no-lock-clocks` to skip, `--nvsmi` for the command); the memory clock cannot be locked on H100, so it is only checked. Clocks, power and throttling are sampled every 500 ms into `clocks_log.csv`.
 
 `summary.txt` gives, per shape, the median over rounds of each arm's time, the spread across rounds and the speedup over the first arm, then the geometric mean, minimum and maximum speedup for the visible and the hidden shapes. It warns about power or thermal throttling and clocks below their targets.
 
-`eval_perf` takes a per-GPU lock while timing (the same one the agents' tools use), so it can run while agents are working on the same GPU.
+Warm-ups and timed rounds hold the per-GPU lock (the same one the agents' tools and `evaluation.correctness` use), so `evaluation.perf` can run while agents are working on the same GPU. A build or `bench_task.py` call that exceeds its timeout aborts the evaluation; containers are removed and clocks reset.
 
 ## Agent experiment
 
@@ -211,4 +213,4 @@ python3 -m agent.eval_runs <task_id> <runs_dir> <eval_dir> [gpu] [rounds]
 python3 -m agent.eval_runs c3f7334d4 ~/runs/c3f7334d4 ~/evals/c3f7334d4 0 5
 ```
 
-This evaluates the correctness of every run's `scored.patch` against the baseline, then times the baseline, the reference and every correct run in one `eval_perf`, and writes `summary.md` and `runs.csv`: one row per run, then the correct rate, median speedups and fast_1 (correct and faster than the baseline) per arm. Runs already evaluated are kept, so it can be restarted; the timing is always rerun. It accepts the clock options of `eval_perf`.
+This evaluates the correctness of every run's `scored.patch` against the baseline, then times the baseline, the reference and every correct run in one `evaluation.perf`, and writes `summary.md` and `runs.csv`: one row per run, then the correct rate, median speedups and fast_1 (correct and faster than the baseline) per arm. Finished evaluations are kept, so it can be restarted; an interrupted one is redone, and the timing is always rerun. A result that could not be compared with the baseline (e.g. one from another device) counts as incorrect. It accepts the clock options of `evaluation.perf`.

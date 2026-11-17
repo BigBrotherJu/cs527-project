@@ -5,8 +5,8 @@ for every arm, rotating the arm order. Results:
 <out_dir>/<name>/r<k>_{visible,hidden}.json and summary.txt
 (summarize_perf.py).
 
-    python3 -m benchmark.eval_perf <task_id> <out_dir> <gpu_index> <rounds>
-        <name>=<patch|none> ...
+    python3 -m benchmark.evaluation.perf <task_id> <out_dir> <gpu_index>
+        <rounds> <name>=<patch|none> ...
 
 The SM clock is locked (-lgc) for the rounds and reset afterwards, by default
 at the GPU's default applications clock. The memory clock cannot be fixed at
@@ -16,6 +16,10 @@ at 2619 MHz under load either way), so it is checked against the default
 applications memory clock instead. clocks_log.csv samples clocks, power,
 temperature and throttle reasons every 500 ms during the rounds; the summary
 flags power or thermal throttling and SM or memory clocks below their targets.
+
+Each arm's module is built without the GPU lock; its warm-up and the timed
+rounds hold the lock, which agents' tools take too. A build or bench call that
+exceeds its timeout aborts the evaluation (containers removed, clocks reset).
 """
 
 import argparse
@@ -31,6 +35,8 @@ from benchmark.task import (BENCH_SCRIPT, EVAL_BIN, EVAL_OUT, EVAL_TASK,
                             load_task)
 
 BENCH = ["python", BENCH_SCRIPT]
+BUILD_TIMEOUT = 1800  # seconds per arm's build
+BENCH_TIMEOUT = 900   # seconds per bench_task.py call (normally < 60)
 
 
 def query(gpu, field):
@@ -64,19 +70,25 @@ def run(task, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
             containers.append(c)
             print(f"== {name}: prepare + build", flush=True)
             docker("exec", c, "bash", f"{EVAL_BIN}/prepare.sh", patch_arg,
-                   f"{EVAL_OUT}/{name}")
-            # One untimed pass compiles the module and warms the GPU for
-            # this arm.
-            with open(out / name / "warmup.log", "w") as log:
+                   f"{EVAL_OUT}/{name}", timeout=BUILD_TIMEOUT)
+            with open(out / name / "build.log", "w") as log:
+                docker("exec", c, "bash", "-c", task.config["build_cmd"],
+                       stdout=log, stderr=subprocess.STDOUT,
+                       timeout=BUILD_TIMEOUT)
+            # One untimed pass loads the module and warms the GPU for this
+            # arm.
+            with gpu_lock(task.gpu), \
+                    open(out / name / "warmup.log", "w") as log:
                 docker("exec", c, *BENCH, "--repeat-ms", "20",
-                       stdout=log, stderr=subprocess.STDOUT)
+                       stdout=log, stderr=subprocess.STDOUT,
+                       timeout=BENCH_TIMEOUT)
 
         # Hold the GPU for the timed rounds: agents' tools (gpu_tools.py) take
         # the same lock, so their GPU work waits instead of overlapping the
         # timing.
         with gpu_lock(task.gpu):
-            # Lock only around the timed rounds: the per-arm builds above are
-            # CPU-bound.
+            # Lock the SM clock only around the timed rounds: the per-arm
+            # builds above are CPU-bound.
             if lock_clocks:
                 sm_clock = sm_clock or query(
                     task.gpu, "clocks.default_applications.graphics")
@@ -125,11 +137,11 @@ def run(task, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
                     print(f"== round {r}/{rounds}: {name}", flush=True)
                     docker("exec", c, *BENCH,
                            "--json", f"{EVAL_OUT}/{name}/r{r}_visible.json",
-                           stdout=subprocess.DEVNULL)
+                           stdout=subprocess.DEVNULL, timeout=BENCH_TIMEOUT)
                     docker("exec", c, *BENCH,
                            "--shapes", f"{EVAL_TASK}/hidden_shapes.json",
                            "--json", f"{EVAL_OUT}/{name}/r{r}_hidden.json",
-                           stdout=subprocess.DEVNULL)
+                           stdout=subprocess.DEVNULL, timeout=BENCH_TIMEOUT)
     finally:
         if sampler:
             sampler.terminate()
@@ -142,7 +154,8 @@ def run(task, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
                   file=sys.stderr)
 
     summary = subprocess.run(
-        [sys.executable, "-m", "benchmark.summarize_perf", out, *names],
+        [sys.executable, "-m", "benchmark.evaluation.summarize_perf", out,
+         *names],
         cwd=ROOT, capture_output=True, text=True)
     print(summary.stdout, end="", flush=True)
     (out / "summary.txt").write_text(summary.stdout)

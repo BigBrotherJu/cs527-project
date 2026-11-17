@@ -32,7 +32,7 @@ REPO_DIR = "/workspace/flashinfer"   # the FlashInfer checkout (WORKDIR)
 JIT_CACHE_DIR = "/root/.cache/flashinfer"
 TASK_MOUNT = "/task"                 # <task>/task, the agent-visible files
 BENCH_SCRIPT = f"{TASK_MOUNT}/bench_task.py"
-EVAL_BIN = "/eval/bin"               # benchmark/container
+EVAL_BIN = "/eval/bin"               # benchmark/evaluation/container
 EVAL_TASK = "/eval/task"             # <task>/eval
 EVAL_PATCH = "/eval/patch.diff"      # the patch being evaluated
 EVAL_OUT = "/out"                    # the result directory on the host
@@ -42,10 +42,10 @@ EVAL_OUT = "/out"                    # the result directory on the host
 class Task:
     id: str
     dir: Path
-    config: dict   # task.toml
+    config: dict      # task.toml
     gpu: str
-    arch: str      # e.g. "90"
-    image: str     # the warmed image for this GPU
+    compute_cap: str  # as nvidia-smi reports it, e.g. "9.0"
+    image: str        # the warmed image for this GPU
 
     @property
     def image_repo(self):
@@ -57,11 +57,6 @@ class Task:
         """The visible tests as one shell word list."""
         return shlex.join(self.config["visible_tests"])
 
-    @property
-    def cuda_arch(self):
-        """FLASHINFER_CUDA_ARCH_LIST for this architecture, e.g. 9.0a."""
-        return f"{self.arch[:-1]}.{self.arch[-1]}a"
-
 
 def load_task(task_id, gpu):
     """The task's config and image for GPU <gpu>; exits on an unsupported
@@ -72,25 +67,25 @@ def load_task(task_id, gpu):
                          "--query-gpu=compute_cap", "--format=csv,noheader"],
                         capture_output=True, text=True,
                         check=True).stdout.strip()
-    arch = cc.replace(".", "")
-    if int(arch) not in config["supported_sm"]:
+    sm = cc.replace(".", "")
+    if int(sm) not in config["supported_sm"]:
         raise SystemExit(f"task {task_id} is tested only on SM "
-                         f"{config['supported_sm']}; GPU {gpu} is SM{arch}")
-    image = f"{PREFIX}/{task_id}:sm{arch}"
-    return Task(task_id, task_dir, config, str(gpu), arch, image)
+                         f"{config['supported_sm']}; GPU {gpu} is SM{sm}")
+    image = f"{PREFIX}/{task_id}:sm{sm}"
+    return Task(task_id, task_dir, config, str(gpu), cc, image)
 
 
 def eval_mounts(task, out, patch):
     """Mounts of an evaluation container and the patch argument for
     prepare.sh:
 
-        benchmark/container  -> EVAL_BIN
+        benchmark/evaluation/container -> EVAL_BIN
         <task>/eval          -> EVAL_TASK
         <task>/task          -> TASK_MOUNT
         <out>                -> EVAL_OUT
         <patch>              -> EVAL_PATCH (unless "none")
     """
-    mounts = ["-v", f"{BENCHMARK}/container:{EVAL_BIN}:ro",
+    mounts = ["-v", f"{BENCHMARK}/evaluation/container:{EVAL_BIN}:ro",
               "-v", f"{task.dir}/eval:{EVAL_TASK}:ro",
               "-v", f"{task.dir}/task:{TASK_MOUNT}:ro",
               "-v", f"{Path(out).resolve()}:{EVAL_OUT}"]

@@ -204,8 +204,11 @@ def main():
         # that code from profiling itself.
         require_profiling_admin_only()
     image = task.image
-    # The agent's container has no GPU to detect the target from (e.g. 9.0a).
-    build_env = {"FLASHINFER_CUDA_ARCH_LIST": task.cuda_arch,
+    # The agent's container has no GPU to detect the target from. Given the
+    # compute capability without a suffix (e.g. 9.0), FlashInfer adds the
+    # suffix (a, f or none) as it does for a detected GPU, so these builds
+    # match the image's warmed JIT cache.
+    build_env = {"FLASHINFER_CUDA_ARCH_LIST": task.compute_cap,
                  "FLASHINFER_JIT_DEBUG": "0", "MAX_JOBS": str(a.max_jobs)}
 
     # Per-run volumes, filled from the image on first mount, shared with the

@@ -1,8 +1,9 @@
-"""Summarize eval_perf.py output: per shape, the median over rounds of each
+"""Summarize perf.py output: per shape, the median over rounds of each
 arm's per-round median time, the spread across rounds, and the speedup of
 every arm over the first one (the baseline).
 
-    python3 -m benchmark.summarize_perf <out_dir> <baseline_arm> <arm> ...
+    python3 -m benchmark.evaluation.summarize_perf <out_dir> <baseline_arm>
+        <arm> ...
 
 Timings are only comparable on one device, so it refuses an out_dir whose
 result files come from more than one. It also reports the clocks sampled during

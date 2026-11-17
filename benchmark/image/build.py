@@ -3,7 +3,7 @@ commit the result as <repo>:sm<arch>, where <repo> is the task's image
 repository (Task.image_repo). Run it on a host with a GPU of each
 architecture you need.
 
-    python3 -m benchmark.build_task <task_id> [gpu_index]
+    python3 -m benchmark.image.build <task_id> [gpu_index]
 
 The warm-up runs the visible tests and bench_task.py once, so the JIT modules
 and downloaded cubins they need are in the image (agents and evaluation run
@@ -13,9 +13,10 @@ offline).
 import argparse
 import os
 import re
+from pathlib import Path
 
-from benchmark.task import (BENCH_SCRIPT, BENCHMARK, REPO_DIR,
-                            TASK_MOUNT, docker, load_task)
+from benchmark.task import (BENCH_SCRIPT, REPO_DIR, TASK_MOUNT, docker,
+                            load_task)
 
 
 def main():
@@ -37,7 +38,7 @@ def main():
            "--build-arg", f"REPO_DIR={REPO_DIR}",
            "--build-arg", f"TASK_MOUNT={TASK_MOUNT}",
            "--build-context", f"task={task.dir}/task",
-           "-t", base, BENCHMARK / "docker")
+           "-t", base, Path(__file__).parent)  # the Dockerfile's directory
 
     # The JIT cache lands in JIT_CACHE_DIR, under root's home, so agent and
     # evaluation containers must run as root with HOME=/root. The amend folds

@@ -1,6 +1,6 @@
 # check=skip=InvalidDefaultArgInFrom
 # Task image: FlashInfer at REF_COMMIT^ on the CI image that commit was tested
-# with. Built by benchmark/build_task.py, which passes BASE_IMAGE, REF_COMMIT,
+# with. Built by benchmark/image/build.py, which passes BASE_IMAGE, REF_COMMIT,
 # the checkout and task directories (REPO_DIR, TASK_MOUNT; defined in
 # benchmark/task.py) and the `task` context (copied to TASK_MOUNT).
 
