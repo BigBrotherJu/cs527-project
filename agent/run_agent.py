@@ -5,7 +5,7 @@
 The model is queried from the host. The agent's commands run with docker exec
 in an offline container that has no GPU; code reaches the GPU only through the
 arm's tools (gpu_tools.py), which run it in a GPU worker container sharing the
-agent's volumes (workspace, JIT cache, /scratch). Arms:
+agent's volumes (workspace, JIT cache, scratch). Arms:
 
     correctness   run_tests
     timing        run_tests, bench
@@ -40,8 +40,9 @@ from minisweagent import __version__, package_dir
 from minisweagent.agents.default import DefaultAgent
 from minisweagent.models.litellm_model import LitellmModel
 
-from agent.gpu_tools import ARMS, GpuToolEnvironment, tools_prompt
-from benchmark.task import (DOCKER, ROOT, load_task,
+from agent.gpu_tools import ARMS, SCRATCH, GpuToolEnvironment, tools_prompt
+from benchmark.task import (DOCKER, JIT_CACHE_DIR, PREFIX, REPO_DIR, ROOT,
+                            TASK_MOUNT, load_task,
                             require_profiling_admin_only)
 
 # Diff of the working tree against HEAD, untracked files included, built in a
@@ -64,7 +65,7 @@ SUMMARY_PROMPT = (
 
 
 def repo_diff(container_id):
-    out = subprocess.run([DOCKER, "exec", "-w", "/workspace/flashinfer",
+    out = subprocess.run([DOCKER, "exec", "-w", REPO_DIR,
                           container_id, "bash", "-c", DIFF_CMD],
                          capture_output=True, text=True)
     return out.stdout if out.returncode == 0 else None
@@ -208,12 +209,13 @@ def main():
                  "FLASHINFER_JIT_DEBUG": "0", "MAX_JOBS": str(a.max_jobs)}
 
     # Per-run volumes, filled from the image on first mount, shared with the
-    # GPU workers; /task comes read-only from the host.
-    tag = f"cs527-{re.sub(r'[^a-zA-Z0-9]+', '-', out.name)}-{os.getpid()}"
-    volumes = {f"{tag}-ws": "/workspace/flashinfer",
-               f"{tag}-cache": "/root/.cache/flashinfer",
-               f"{tag}-scratch": "/scratch",
-               str(task.dir / "task"): "/task:ro"}
+    # GPU workers; the task's files come read-only from the host.
+    run_name = re.sub(r'[^a-zA-Z0-9]+', '-', out.name)
+    tag = f"{PREFIX}-{run_name}-{os.getpid()}"
+    volumes = {f"{tag}-ws": REPO_DIR,
+               f"{tag}-cache": JIT_CACHE_DIR,
+               f"{tag}-scratch": SCRATCH,
+               str(task.dir / "task"): f"{TASK_MOUNT}:ro"}
     run_args = ["--rm", "--network", "none"]
     for name, path in volumes.items():
         run_args += ["-v", f"{name}:{path}"]
@@ -249,7 +251,7 @@ def main():
         arm=a.arm, gpu=a.gpu, volumes=volumes, task=task, root=ROOT,
         build_env=build_env, summarize=summarize,
         log_path=out / "tools.jsonl", image=image,
-        cwd="/workspace/flashinfer", run_args=run_args,
+        cwd=REPO_DIR, run_args=run_args,
         timeout=a.command_timeout,
         container_timeout="24h",
         env={**cfg.get("environment", {}).get("env", {}), **build_env})

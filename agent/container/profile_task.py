@@ -2,20 +2,24 @@
 
 Runs in the GPU worker for an agent's `profile` command:
 
-    python /agent/bin/profile_task.py <select|full> <kernel_regex>
+    python profile_task.py <select|full> <kernel_regex>
         [--shape NAME | --shapes FILE]
         [--section S ...] [--metrics LIST] [--set SET] [--save]
 
 `select` passes the agent's --section/--metrics/--set to ncu (default: ncu's
 basic set); `full` ignores them and collects `--set full`. The shape is one
-entry of /task/shapes.json by name (gpu_tools.py passes the task's
-PROFILE_SHAPE when the agent names none) or the first entry of the agent's own
-shapes file. With --save the report is also written to
-/scratch/profile-<n>.txt, where the agent can page through it.
+entry of the task's shapes file by name (gpu_tools.py passes the task's
+profile shape when the agent names none) or the first entry of the agent's
+own shapes file. With --save the report is also written to
+<save dir>/profile-<n>.txt, where the agent can page through it.
+
+gpu_tools.py sets the paths in the worker's environment: PROFILE_BENCH (the
+task's bench_task.py), PROFILE_SHAPES (its shapes file) and PROFILE_SAVE_DIR.
 """
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -26,7 +30,7 @@ def main():
     ap.add_argument("mode", choices=["select", "full"])
     ap.add_argument("kernel")
     ap.add_argument("--shape")
-    ap.add_argument("--shapes", default="/task/shapes.json")
+    ap.add_argument("--shapes", default=os.environ["PROFILE_SHAPES"])
     ap.add_argument("--section", action="append", default=[])
     ap.add_argument("--metrics")
     ap.add_argument("--set", dest="metric_set")
@@ -51,14 +55,15 @@ def main():
     # The first matching launch; ncu flushes caches before it by default, like
     # the benchmark's cold-L2 timing.
     cmd = ["ncu", "-k", f"regex:{a.kernel}", "--launch-count", "1", *what,
-           "python", "/task/bench_task.py", "--shapes", str(one),
+           "python", os.environ["PROFILE_BENCH"], "--shapes", str(one),
            "--repeat-ms", "1"]
     out = subprocess.run(cmd, capture_output=True, text=True)
     report = (f"shape: {shapes[0]['name']}\n$ {' '.join(cmd)}\n\n"
               f"{out.stdout}{out.stderr}")
     if a.save:
-        n = len(list(Path("/scratch").glob("profile-*.txt"))) + 1
-        path = Path(f"/scratch/profile-{n}.txt")
+        save_dir = Path(os.environ["PROFILE_SAVE_DIR"])
+        n = len(list(save_dir.glob("profile-*.txt"))) + 1
+        path = save_dir / f"profile-{n}.txt"
         path.write_text(report)
         report = f"(full report saved to {path})\n{report}"
     print(report)

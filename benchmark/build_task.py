@@ -1,6 +1,7 @@
 """Build <repo>:base (docker build, no GPU), then warm it up on a GPU and
-commit the result as <repo>:sm<arch>, where <repo> is kernel-task/<task_id>
-(task.IMAGE_REPO). Run it on a host with a GPU of each architecture you need.
+commit the result as <repo>:sm<arch>, where <repo> is the task's image
+repository (Task.image_repo). Run it on a host with a GPU of each
+architecture you need.
 
     python3 -m benchmark.build_task <task_id> [gpu_index]
 
@@ -13,7 +14,8 @@ import argparse
 import os
 import re
 
-from benchmark.task import BENCHMARK, docker, load_task
+from benchmark.task import (BENCH_SCRIPT, BENCHMARK, REPO_DIR,
+                            TASK_MOUNT, docker, load_task)
 
 
 def main():
@@ -32,12 +34,15 @@ def main():
     docker("build",
            "--build-arg", f"BASE_IMAGE={task.config['base_image']}",
            "--build-arg", f"REF_COMMIT={ref_commit}",
+           "--build-arg", f"REPO_DIR={REPO_DIR}",
+           "--build-arg", f"TASK_MOUNT={TASK_MOUNT}",
            "--build-context", f"task={task.dir}/task",
            "-t", base, BENCHMARK / "docker")
 
-    # The JIT cache lands in /root/.cache/flashinfer, so agent and evaluation
-    # containers must run as root with HOME=/root. The amend folds anything the
-    # warm-up left in the tree into the initial commit, out of the agent's diff.
+    # The JIT cache lands in JIT_CACHE_DIR, under root's home, so agent and
+    # evaluation containers must run as root with HOME=/root. The amend folds
+    # anything the warm-up left in the tree into the initial commit, out of
+    # the agent's diff.
     # FLASHINFER_JIT_VERBOSE is exported inside bash: a -e variable would be
     # baked into the committed image. FLASHINFER_JIT_DEBUG=0 is required with
     # it: unset, the JIT treats VERBOSE=1 as a debug build (-O0, ~100x slower),
@@ -45,13 +50,13 @@ def main():
     print(f"== warm up on GPU {task.gpu} -> {task.image}", flush=True)
     warmup = ("set -e; "
               "export FLASHINFER_JIT_VERBOSE=1 FLASHINFER_JIT_DEBUG=0; "
-              f"pytest -q {task.visible_tests}; python /task/bench_task.py; "
+              f"pytest -q {task.visible_tests}; python {BENCH_SCRIPT}; "
               "git add -A; git commit -q --amend --no-edit; "
               "git status --short")
     warm = f"warm-{task.id}-{os.getpid()}"
     try:
         docker("run", "--name", warm, "--gpus", f'"device={task.gpu}"',
-               "--ipc=host", "-w", "/workspace/flashinfer", base,
+               "--ipc=host", "-w", REPO_DIR, base,
                "bash", "-c", warmup)
         docker("commit", "--change", 'CMD ["sleep", "infinity"]',
                warm, task.image, capture_output=True)

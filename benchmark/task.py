@@ -1,10 +1,10 @@
 """Task configuration (benchmark/tasks/<id>/task.toml) and host helpers
 shared by the scripts.
 
-Images are per GPU architecture, kernel-task/<task_id>:sm<arch> (sm90 on H100),
-since the warmed JIT cache and downloaded cubins serve only the architecture
-they were built on. A task runs only on its supported_sm: elsewhere its tests
-skip themselves, so a patch could not be judged.
+Images are per GPU architecture, <PREFIX>/<task_id>:sm<arch> (sm90 on
+H100), since the warmed JIT cache and downloaded cubins serve only the
+architecture they were built on. A task runs only on its supported_sm:
+elsewhere its tests skip themselves, so a patch could not be judged.
 """
 
 import contextlib
@@ -22,8 +22,20 @@ ROOT = Path(__file__).resolve().parents[1]
 BENCHMARK = ROOT / "benchmark"
 # The docker binary, as mini-swe-agent reads it; needs docker-group membership.
 DOCKER = os.getenv("MSWEA_DOCKER_EXECUTABLE", "docker")
-# Task images are <IMAGE_REPO>/<task_id>:<tag> (tags: base, sm<arch>).
-IMAGE_REPO = "kernel-task"
+# Prefix of the names this project creates on the host: task images
+# (<PREFIX>/<task_id>:<tag>, tags base and sm<arch>), agent volumes and GPU
+# lock files.
+PREFIX = "kernel-task"
+
+# Paths inside the task image and the containers started from it.
+REPO_DIR = "/workspace/flashinfer"   # the FlashInfer checkout (WORKDIR)
+JIT_CACHE_DIR = "/root/.cache/flashinfer"
+TASK_MOUNT = "/task"                 # <task>/task, the agent-visible files
+BENCH_SCRIPT = f"{TASK_MOUNT}/bench_task.py"
+EVAL_BIN = "/eval/bin"               # benchmark/container
+EVAL_TASK = "/eval/task"             # <task>/eval
+EVAL_PATCH = "/eval/patch.diff"      # the patch being evaluated
+EVAL_OUT = "/out"                    # the result directory on the host
 
 
 @dataclass
@@ -37,8 +49,8 @@ class Task:
 
     @property
     def image_repo(self):
-        """The task's images without a tag, e.g. kernel-task/c3f7334d4."""
-        return f"{IMAGE_REPO}/{self.id}"
+        """The task's images without a tag: <PREFIX>/<task_id>."""
+        return f"{PREFIX}/{self.id}"
 
     @property
     def visible_tests(self):
@@ -64,27 +76,28 @@ def load_task(task_id, gpu):
     if int(arch) not in config["supported_sm"]:
         raise SystemExit(f"task {task_id} is tested only on SM "
                          f"{config['supported_sm']}; GPU {gpu} is SM{arch}")
-    image = f"{IMAGE_REPO}/{task_id}:sm{arch}"
+    image = f"{PREFIX}/{task_id}:sm{arch}"
     return Task(task_id, task_dir, config, str(gpu), arch, image)
 
 
 def eval_mounts(task, out, patch):
-    """Mounts of an evaluation container and the patch argument for prepare.sh:
+    """Mounts of an evaluation container and the patch argument for
+    prepare.sh:
 
-        benchmark/container  -> /eval/bin
-        <task>/eval          -> /eval/task
-        <task>/task          -> /task
-        <out>                -> /out
-        <patch>              -> /eval/patch.diff (unless "none")
+        benchmark/container  -> EVAL_BIN
+        <task>/eval          -> EVAL_TASK
+        <task>/task          -> TASK_MOUNT
+        <out>                -> EVAL_OUT
+        <patch>              -> EVAL_PATCH (unless "none")
     """
-    mounts = ["-v", f"{BENCHMARK}/container:/eval/bin:ro",
-              "-v", f"{task.dir}/eval:/eval/task:ro",
-              "-v", f"{task.dir}/task:/task:ro",
-              "-v", f"{Path(out).resolve()}:/out"]
+    mounts = ["-v", f"{BENCHMARK}/container:{EVAL_BIN}:ro",
+              "-v", f"{task.dir}/eval:{EVAL_TASK}:ro",
+              "-v", f"{task.dir}/task:{TASK_MOUNT}:ro",
+              "-v", f"{Path(out).resolve()}:{EVAL_OUT}"]
     if patch == "none":
         return mounts, "none"
-    patch_mount = f"{Path(patch).resolve()}:/eval/patch.diff:ro"
-    return [*mounts, "-v", patch_mount], "/eval/patch.diff"
+    patch_mount = f"{Path(patch).resolve()}:{EVAL_PATCH}:ro"
+    return [*mounts, "-v", patch_mount], EVAL_PATCH
 
 
 def require_profiling_admin_only():
@@ -117,7 +130,7 @@ def docker(*args, **kwargs):
 def gpu_lock(gpu):
     """Hold the host-wide lock of one GPU: agents' tools and timing take it, so
     their GPU work never overlaps. Yields the seconds spent waiting."""
-    with open(f"/tmp/cs527-gpu{gpu}.lock", "w") as f:
+    with open(f"/tmp/{PREFIX}-gpu{gpu}.lock", "w") as f:
         start = time.time()
         fcntl.flock(f, fcntl.LOCK_EX)
         yield time.time() - start

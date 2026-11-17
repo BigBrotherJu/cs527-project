@@ -1,13 +1,16 @@
 # check=skip=InvalidDefaultArgInFrom
 # Task image: FlashInfer at REF_COMMIT^ on the CI image that commit was tested
-# with. Built by benchmark/build_task.py, which passes BASE_IMAGE, REF_COMMIT
-# and the `task` context (copied to /task).
+# with. Built by benchmark/build_task.py, which passes BASE_IMAGE, REF_COMMIT,
+# the checkout and task directories (REPO_DIR, TASK_MOUNT; defined in
+# benchmark/task.py) and the `task` context (copied to TASK_MOUNT).
 
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 
 ARG REF_COMMIT
-WORKDIR /workspace/flashinfer
+ARG REPO_DIR
+ARG TASK_MOUNT
+WORKDIR ${REPO_DIR}
 
 # One RUN, so no layer holds upstream history:
 # - fetch REF_COMMIT with depth 2 and check out its parent (refusing a merge
@@ -33,6 +36,6 @@ RUN git init -q . \
  && git add -A \
  && git commit -qm "initial"
 
-COPY --from=task . /task/
+COPY --from=task . ${TASK_MOUNT}/
 
 CMD ["sleep", "infinity"]

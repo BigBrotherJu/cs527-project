@@ -5,7 +5,7 @@ which GpuToolEnvironment intercepts on the host instead of executing them in
 the container:
 
     run_tests   the task's visible tests; pass/fail and errors, no timings
-    bench       /task/bench_task.py (median GPU time per shape)
+    bench       the task's bench_task.py (median GPU time per shape)
     profile     an Nsight Compute report of the task's kernel on one shape
 
 Each call first builds the agent's tree in its own container (BUILD_CMD, on
@@ -24,7 +24,12 @@ import time
 
 from minisweagent.environments.docker import DockerEnvironment
 
-from benchmark.task import DOCKER, gpu_lock
+from benchmark.task import (BENCH_SCRIPT, DOCKER, REPO_DIR, TASK_MOUNT,
+                            gpu_lock)
+
+# Paths inside the agent's container and its GPU workers.
+AGENT_BIN = "/agent/bin"   # agent/container
+SCRATCH = "/scratch"       # the agent's scratch volume
 
 BUILD_TIMEOUT = 1800  # seconds per build
 # Seconds per GPU run (normally ~10): a hung kernel must not hold the GPU.
@@ -57,9 +62,9 @@ TOOLS_DOC = {
     "run_tests": ("    run_tests        # the task's tests: pass/fail and "
                   "error messages"),
     "bench": ("    bench            # median GPU time (us) per shape in "
-              "/task/shapes.json\n"
+              f"{TASK_MOUNT}/shapes.json\n"
               "    bench --check    # plus a check against a torch reference\n"
-              "    bench --shapes /scratch/my_shapes.json   "
+              f"    bench --shapes {SCRATCH}/my_shapes.json   "
               "# your own shapes, same format"),
     "profile": {
         "select": ("    profile [--shape NAME | --shapes FILE] "
@@ -90,7 +95,7 @@ def tools_prompt(arm, profile_shape):
     lines = [TOOLS_DOC[t][mode].format(shape=profile_shape)
              if t == "profile" else TOOLS_DOC[t]
              for t in TOOLS if t in tools]
-    saved = ("\nThe full report is also saved under /scratch.\n"
+    saved = (f"\nThe full report is also saved under {SCRATCH}.\n"
              if mode in ("select", "full") else "")
     return f"""
 ## Tools
@@ -99,7 +104,7 @@ Your shell has no GPU. You can edit and compile here, but code runs on a GPU
 only through the commands below. Each builds your current tree, runs on a GPU
 and prints the result. Run each as a command of its own (a leading `cd DIR &&`
 is fine): not in a pipeline, after other commands, or from a script. Put any
-files they read under /scratch.
+files they read under {SCRATCH}.
 
 {chr(10).join(lines)}
 {saved}"""
@@ -164,7 +169,7 @@ class GpuToolEnvironment(DockerEnvironment):
         t0 = time.time()
 
         build = subprocess.run(
-            [DOCKER, "exec", "-w", "/workspace/flashinfer",
+            [DOCKER, "exec", "-w", REPO_DIR,
              *self._env_args(), self.container_id,
              "bash", "-lc", self.task.config["build_cmd"]],
             capture_output=True, text=True, timeout=BUILD_TIMEOUT)
@@ -178,7 +183,7 @@ class GpuToolEnvironment(DockerEnvironment):
             inner = ("pytest -q -p no:cacheprovider -rfE --tb=short "
                      f"{self.task.visible_tests}")
         elif name == "bench":
-            inner = shlex.join(["python", "/task/bench_task.py", *argv[1:]])
+            inner = shlex.join(["python", BENCH_SCRIPT, *argv[1:]])
         else:
             profile = self.task.config["profile"]
             profile_mode = "full" if mode == "summary" else mode
@@ -186,7 +191,7 @@ class GpuToolEnvironment(DockerEnvironment):
             given = {x.split("=")[0] for x in argv[1:]}
             if not {"--shape", "--shapes"} & given:
                 extra += ["--shape", profile["shape"]]
-            inner = shlex.join(["python", "/agent/bin/profile_task.py",
+            inner = shlex.join(["python", f"{AGENT_BIN}/profile_task.py",
                                 profile_mode, profile["kernel"], *argv[1:],
                                 *extra])
 
@@ -219,12 +224,17 @@ class GpuToolEnvironment(DockerEnvironment):
 
     def _worker_args(self, profile):
         args = ["--gpus", f"device={self.gpu}", "--network", "none",
-                "--ipc=host", "-w", "/workspace/flashinfer", *self._env_args(),
-                "-v", f"{self.root}/agent/container:/agent/bin:ro"]
+                "--ipc=host", "-w", REPO_DIR, *self._env_args(),
+                "-v", f"{self.root}/agent/container:{AGENT_BIN}:ro"]
         for name, path in self.volumes.items():
             args += ["-v", f"{name}:{path}"]
         if profile:
             args += ["--cap-add", "SYS_ADMIN"]  # GPU performance counters
+            # Where profile_task.py finds the benchmark and saves reports;
+            # set here rather than as options, which the agent could pass.
+            args += ["-e", f"PROFILE_BENCH={BENCH_SCRIPT}",
+                     "-e", f"PROFILE_SHAPES={TASK_MOUNT}/shapes.json",
+                     "-e", f"PROFILE_SAVE_DIR={SCRATCH}"]
         return [*args, self.config.image]
 
     def _env_args(self):

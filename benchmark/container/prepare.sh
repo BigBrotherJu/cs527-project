@@ -6,12 +6,13 @@
 # rebuilt on first use.
 #
 #   prepare.sh <patch|none> <out_dir>
+#
+# Run it from the repository: the container's working directory.
 set -euo pipefail
 
 PATCH=$1
 OUT=$2
 mkdir -p "${OUT}"
-cd /workspace/flashinfer
 
 # Paths the agent was told not to touch (/task is outside the repo).
 PROTECTED=("tests/*" "benchmarks/*" "conftest.py")

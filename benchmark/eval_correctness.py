@@ -17,7 +17,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from benchmark.task import ROOT, docker, eval_mounts, load_task
+from benchmark.task import (BENCH_SCRIPT, EVAL_BIN, EVAL_OUT, EVAL_TASK,
+                            REPO_DIR, ROOT, docker, eval_mounts, load_task)
 
 
 def run(task, patch, out, base=None):
@@ -43,24 +44,25 @@ def run(task, patch, out, base=None):
     container = f"correct-{task.id}-{out.name}-{os.getpid()}"
     docker("run", "-d", "--name", container, "--network", "none",
            "--gpus", f'"device={task.gpu}"', "--ipc=host", *mounts,
-           "-w", "/workspace/flashinfer", task.image, "sleep", "infinity",
+           "-w", REPO_DIR, task.image, "sleep", "infinity",
            stdout=subprocess.DEVNULL)
     try:
-        if step("prepare", f"bash /eval/bin/prepare.sh {patch_arg} /out") == 0:
+        prepare = f"bash {EVAL_BIN}/prepare.sh {patch_arg} {EVAL_OUT}"
+        if step("prepare", prepare) == 0:
             # A failed copy shows up as a failing hidden_tests step.
             docker("exec", container, "bash", "-c",
-                   f"cp /eval/task/test_hidden_*.py {hidden_dir}/",
+                   f"cp {EVAL_TASK}/test_hidden_*.py {hidden_dir}/",
                    check=False)
             step("visible_tests", f"pytest -q {task.visible_tests} "
-                                  "--junitxml=/out/visible_tests.xml")
+                                  f"--junitxml={EVAL_OUT}/visible_tests.xml")
             step("hidden_tests", f"pytest -q {hidden_dir}/test_hidden_*.py "
-                                 "--junitxml=/out/hidden_tests.xml")
-            check = "python /task/bench_task.py --check --repeat-ms 20"
+                                 f"--junitxml={EVAL_OUT}/hidden_tests.xml")
+            check = f"python {BENCH_SCRIPT} --check --repeat-ms 20"
             step("check_visible",
-                 f"{check} --json /out/check_visible.json")
+                 f"{check} --json {EVAL_OUT}/check_visible.json")
             step("check_hidden",
-                 f"{check} --shapes /eval/task/hidden_shapes.json "
-                 "--json /out/check_hidden.json")
+                 f"{check} --shapes {EVAL_TASK}/hidden_shapes.json "
+                 f"--json {EVAL_OUT}/check_hidden.json")
     finally:
         docker("rm", "-f", container, capture_output=True, check=False)
 

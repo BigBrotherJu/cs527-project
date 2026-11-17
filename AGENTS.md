@@ -20,3 +20,7 @@ To check:
 git ls-files '*.py' '*.sh' '*.toml' '*Dockerfile' | xargs awk 'length > 80 {print FILENAME ":" FNR}'
 git ls-files | while read f; do [ -s "$f" ] && { [ "$(tail -c1 "$f" | xxd -p)" = 0a ] && [ "$(tail -c2 "$f" | xxd -p)" != 0a0a ] || echo "$f"; }; done
 ```
+
+## No hardcoding
+
+Define every name, path or setting in one place and refer to it everywhere else. Task-specific values (commits, tests, shapes, commands) belong in the task's `task.toml`; project-wide values (image names, directories, the GPU lock) belong in a constant in `benchmark/task.py` or the module that owns them. Other code, comments and docstrings use that constant or field instead of repeating its value, so changing it takes one edit.

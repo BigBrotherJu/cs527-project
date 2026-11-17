@@ -26,9 +26,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-from benchmark.task import ROOT, docker, eval_mounts, gpu_lock, load_task
+from benchmark.task import (BENCH_SCRIPT, EVAL_BIN, EVAL_OUT, EVAL_TASK,
+                            REPO_DIR, ROOT, docker, eval_mounts, gpu_lock,
+                            load_task)
 
-BENCH = ["python", "/task/bench_task.py"]
+BENCH = ["python", BENCH_SCRIPT]
 
 
 def query(gpu, field):
@@ -57,12 +59,12 @@ def run(task, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
             (out / name).mkdir(exist_ok=True)
             docker("run", "-d", "--name", c, "--network", "none",
                    "--gpus", f'"device={task.gpu}"', "--ipc=host", *mounts,
-                   "-w", "/workspace/flashinfer", task.image,
+                   "-w", REPO_DIR, task.image,
                    "sleep", "infinity", stdout=subprocess.DEVNULL)
             containers.append(c)
             print(f"== {name}: prepare + build", flush=True)
-            docker("exec", c, "bash", "/eval/bin/prepare.sh", patch_arg,
-                   f"/out/{name}")
+            docker("exec", c, "bash", f"{EVAL_BIN}/prepare.sh", patch_arg,
+                   f"{EVAL_OUT}/{name}")
             # One untimed pass compiles the module and warms the GPU for
             # this arm.
             with open(out / name / "warmup.log", "w") as log:
@@ -122,11 +124,11 @@ def run(task, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
                     name, c = names[k], containers[k]
                     print(f"== round {r}/{rounds}: {name}", flush=True)
                     docker("exec", c, *BENCH,
-                           "--json", f"/out/{name}/r{r}_visible.json",
+                           "--json", f"{EVAL_OUT}/{name}/r{r}_visible.json",
                            stdout=subprocess.DEVNULL)
                     docker("exec", c, *BENCH,
-                           "--shapes", "/eval/task/hidden_shapes.json",
-                           "--json", f"/out/{name}/r{r}_hidden.json",
+                           "--shapes", f"{EVAL_TASK}/hidden_shapes.json",
+                           "--json", f"{EVAL_OUT}/{name}/r{r}_hidden.json",
                            stdout=subprocess.DEVNULL)
     finally:
         if sampler:
