@@ -1,7 +1,7 @@
 # check=skip=InvalidDefaultArgInFrom
 # Task image: FlashInfer at REF_COMMIT^ on the CI image that commit was tested
-# with. Built by benchmark/build_task.py, which passes BASE_IMAGE, REF_COMMIT and
-# the `task` context (copied to /task).
+# with. Built by benchmark/build_task.py, which passes BASE_IMAGE, REF_COMMIT
+# and the `task` context (copied to /task).
 
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
@@ -10,10 +10,10 @@ ARG REF_COMMIT
 WORKDIR /workspace/flashinfer
 
 # One RUN, so no layer holds upstream history:
-# - fetch REF_COMMIT with depth 2 and check out its parent (refusing a merge commit),
-#   with all submodules, then drop every .git;
-# - install like CI (scripts/setup_test_env.sh); BUILD_NVEP=0 skips the multi-GPU
-#   NIXL-EP build;
+# - fetch REF_COMMIT with depth 2 and check out its parent (refusing a merge
+#   commit), with all submodules, then drop every .git;
+# - install like CI (scripts/setup_test_env.sh); BUILD_NVEP=0 skips the
+#   multi-GPU NIXL-EP build;
 # - re-init as a one-commit repo after the install, so generated files are never
 #   in the agent's diff.
 RUN git init -q . \

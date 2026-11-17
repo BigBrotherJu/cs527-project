@@ -2,8 +2,10 @@
 against the baseline, then one interleaved perf eval of the baseline, the
 reference and every correct run, then a summary table.
 
-    python3 -m agent.eval_runs <task_id> <runs_dir> <eval_dir> [gpu_index] [rounds] [clock options, see eval_perf.py]
-    e.g. python3 -m agent.eval_runs c3f7334d4 ~/runs/c3f7334d4 ~/evals/c3f7334d4 0 5
+    python3 -m agent.eval_runs <task_id> <runs_dir> <eval_dir> [gpu_index]
+        [rounds] [clock options, see eval_perf.py]
+    e.g. python3 -m agent.eval_runs c3f7334d4 ~/runs/c3f7334d4
+        ~/evals/c3f7334d4 0 5
 
 <runs_dir> holds run_agent.py outputs (<arm>-<k>/meta.json, scored.patch).
 <eval_dir> gets base/ and <arm>-<k>/ (eval_correctness.py), perf/
@@ -31,7 +33,8 @@ def is_correct(result):
         return False
     if any(line.split()[1] != "0" for line in status.read_text().splitlines()):
         return False
-    return not any(json.loads(counts.read_text()).get("differs_from_base", {}).values())
+    differs = json.loads(counts.read_text()).get("differs_from_base", {})
+    return not any(differs.values())
 
 
 def main():
@@ -56,7 +59,8 @@ def main():
         run = meta.parent
         patch = run / "scored.patch"
         if not patch.exists() or patch.stat().st_size == 0:
-            print(f"== {run.name}: empty scored patch (tests never passed, or passed only on unchanged code), "
+            print(f"== {run.name}: empty scored patch (tests never passed, "
+                  "or passed only on unchanged code), "
                   "skipping", flush=True)
             continue
         result = eval_dir / run.name
@@ -70,9 +74,11 @@ def main():
 
     print(f"== perf: {len(arms)} arms", flush=True)
     shutil.rmtree(eval_dir / "perf", ignore_errors=True)
-    eval_perf.run(task, eval_dir / "perf", a.rounds, arms, **eval_perf.clock_kwargs(a))
+    eval_perf.run(task, eval_dir / "perf", a.rounds, arms,
+                  **eval_perf.clock_kwargs(a))
 
-    summary = subprocess.run([sys.executable, "-m", "agent.summarize_runs", a.runs_dir, eval_dir],
+    summary = subprocess.run([sys.executable, "-m", "agent.summarize_runs",
+                              a.runs_dir, eval_dir],
                              cwd=ROOT, capture_output=True, text=True)
     print(summary.stdout, end="")
     (eval_dir / "summary.md").write_text(summary.stdout)

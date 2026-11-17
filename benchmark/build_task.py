@@ -1,6 +1,6 @@
-"""Build cs527/<task_id>:base (docker build, no GPU), then warm it up on a GPU
-and commit the result as cs527/<task_id>:sm<arch>. Run it on a host with a GPU
-of each architecture you need.
+"""Build <repo>:base (docker build, no GPU), then warm it up on a GPU and
+commit the result as <repo>:sm<arch>, where <repo> is kernel-task/<task_id>
+(task.IMAGE_REPO). Run it on a host with a GPU of each architecture you need.
 
     python3 -m benchmark.build_task <task_id> [gpu_index]
 
@@ -22,15 +22,18 @@ def main():
     ap.add_argument("gpu", nargs="?", default="0")
     a = ap.parse_args()
     task = load_task(a.task_id, a.gpu)
-    if not re.fullmatch(r"[0-9a-f]{40}", task.config["ref_commit"]):
-        raise SystemExit(f"ref_commit must be a full 40-char hash (GitHub refuses short ones), "
-                         f"got: {task.config['ref_commit']}")
+    ref_commit = task.config["ref_commit"]
+    if not re.fullmatch(r"[0-9a-f]{40}", ref_commit):
+        raise SystemExit("ref_commit must be a full 40-char hash "
+                         f"(GitHub refuses short ones), got: {ref_commit}")
 
-    base = f"cs527/{task.id}:base"
+    base = f"{task.image_repo}:base"
     print(f"== build {base}", flush=True)
-    docker("build", "--build-arg", f"BASE_IMAGE={task.config['base_image']}",
-           "--build-arg", f"REF_COMMIT={task.config['ref_commit']}",
-           "--build-context", f"task={task.dir}/task", "-t", base, BENCHMARK / "docker")
+    docker("build",
+           "--build-arg", f"BASE_IMAGE={task.config['base_image']}",
+           "--build-arg", f"REF_COMMIT={ref_commit}",
+           "--build-context", f"task={task.dir}/task",
+           "-t", base, BENCHMARK / "docker")
 
     # The JIT cache lands in /root/.cache/flashinfer, so agent and evaluation
     # containers must run as root with HOME=/root. The amend folds anything the
@@ -40,17 +43,21 @@ def main():
     # it: unset, the JIT treats VERBOSE=1 as a debug build (-O0, ~100x slower),
     # whose cache entries a normal run would not reuse.
     print(f"== warm up on GPU {task.gpu} -> {task.image}", flush=True)
-    warmup = (f"set -e; export FLASHINFER_JIT_VERBOSE=1 FLASHINFER_JIT_DEBUG=0; "
+    warmup = ("set -e; "
+              "export FLASHINFER_JIT_VERBOSE=1 FLASHINFER_JIT_DEBUG=0; "
               f"pytest -q {task.visible_tests}; python /task/bench_task.py; "
-              f"git add -A; git commit -q --amend --no-edit; git status --short")
+              "git add -A; git commit -q --amend --no-edit; "
+              "git status --short")
     warm = f"warm-{task.id}-{os.getpid()}"
     try:
-        docker("run", "--name", warm, "--gpus", f'"device={task.gpu}"', "--ipc=host",
-               "-w", "/workspace/flashinfer", base, "bash", "-c", warmup)
-        docker("commit", "--change", 'CMD ["sleep", "infinity"]', warm, task.image, capture_output=True)
+        docker("run", "--name", warm, "--gpus", f'"device={task.gpu}"',
+               "--ipc=host", "-w", "/workspace/flashinfer", base,
+               "bash", "-c", warmup)
+        docker("commit", "--change", 'CMD ["sleep", "infinity"]',
+               warm, task.image, capture_output=True)
     finally:
         docker("rm", "-f", warm, capture_output=True, check=False)
-    docker("images", f"cs527/{task.id}")
+    docker("images", task.image_repo)
 
 
 if __name__ == "__main__":

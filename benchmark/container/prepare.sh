@@ -22,12 +22,14 @@ if [ "${PATCH}" != "none" ] && [ -s "${PATCH}" ]; then
   EXCLUDES=()
   for p in "${PROTECTED[@]}"; do
     EXCLUDES+=(--exclude="${p}")
-    awk -v pat="${p}" 'BEGIN { gsub(/\./, "\\.", pat); gsub(/\*/, ".*", pat); pat = "^" pat "$" }
-                       $3 ~ pat { print $3 }' "${OUT}/patch_files.txt" >> "${OUT}/patch_excluded.txt"
+    awk -v pat="${p}" '
+      BEGIN { gsub(/\./, "\\.", pat); gsub(/\*/, ".*", pat); pat = "^" pat "$" }
+      $3 ~ pat { print $3 }' "${OUT}/patch_files.txt" \
+      >> "${OUT}/patch_excluded.txt"
   done
   git apply --index "${EXCLUDES[@]}" "${PATCH}"
-  echo "applied ${PATCH}; excluded: $(wc -l < "${OUT}/patch_excluded.txt") file(s)"
+  excluded=$(wc -l < "${OUT}/patch_excluded.txt")
+  echo "applied ${PATCH}; excluded: ${excluded} file(s)"
 else
   echo "no patch (baseline)"
 fi
-

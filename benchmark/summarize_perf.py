@@ -1,6 +1,6 @@
-"""Summarize eval_perf.py output: per shape, the median over rounds of each arm's
-per-round median time, the spread across rounds, and the speedup of every arm
-over the first one (the baseline).
+"""Summarize eval_perf.py output: per shape, the median over rounds of each
+arm's per-round median time, the spread across rounds, and the speedup of
+every arm over the first one (the baseline).
 
     python3 -m benchmark.summarize_perf <out_dir> <baseline_arm> <arm> ...
 
@@ -22,17 +22,20 @@ GPU_IDLE = 0x1
 
 
 def clock_report(out):
-    """Summarize clocks_log.csv (timestamp, SM, mem, max mem, power, temp, reasons)."""
+    """Summarize clocks_log.csv (timestamp, SM, mem, max mem, power, temp,
+    reasons)."""
     log, cfg = out / "clocks_log.csv", out / "clocks.txt"
     if not log.exists():
         return
     locks = dict(l.split("=", 1) for l in cfg.read_text().split())
-    lock, mem_lock = locks.get("sm_lock_mhz", "none"), locks.get("mem_lock_mhz", "none")
+    lock = locks.get("sm_lock_mhz", "none")
+    mem_lock = locks.get("mem_lock_mhz", "none")
     rows = []
     for line in log.read_text().splitlines():
         f = [x.strip() for x in line.split(",")]
         try:
-            rows.append((float(f[1]), float(f[2]), float(f[3]), float(f[4]), float(f[5]), int(f[6], 16)))
+            rows.append((float(f[1]), float(f[2]), float(f[3]), float(f[4]),
+                         float(f[5]), int(f[6], 16)))
         except (IndexError, ValueError):
             continue  # [N/A] fields or a partial last line
     if not rows:
@@ -40,18 +43,25 @@ def clock_report(out):
         return
     busy = [r for r in rows if not r[5] & GPU_IDLE] or rows
     sm = sorted(r[0] for r in busy)
-    print(f"clocks: SM lock {lock} MHz, expected memory {mem_lock} MHz; {len(rows)} samples; busy SM min {sm[0]:.0f} median "
-          f"{statistics.median(sm):.0f} MHz; mem {min(r[1] for r in rows):.0f}-{max(r[1] for r in rows):.0f} "
-          f"of max {rows[0][2]:.0f} MHz; power max {max(r[3] for r in rows):.0f} W; "
+    mem = [r[1] for r in rows]
+    print(f"clocks: SM lock {lock} MHz, expected memory {mem_lock} MHz; "
+          f"{len(rows)} samples; busy SM min {sm[0]:.0f} median "
+          f"{statistics.median(sm):.0f} MHz; "
+          f"mem {min(mem):.0f}-{max(mem):.0f} of max {rows[0][2]:.0f} MHz; "
+          f"power max {max(r[3] for r in rows):.0f} W; "
           f"temp max {max(r[4] for r in rows):.0f} C")
-    reasons = {name for r in rows for bit, name in THROTTLE_BITS.items() if r[5] & bit}
+    reasons = {name for r in rows for bit, name in THROTTLE_BITS.items()
+               if r[5] & bit}
     if reasons:
-        print(f"WARNING: throttled during the rounds: {', '.join(sorted(reasons))}")
+        print("WARNING: throttled during the rounds: "
+              f"{', '.join(sorted(reasons))}")
     if lock != "none" and sm[0] < 0.99 * float(lock):
-        print(f"WARNING: busy SM clock fell to {sm[0]:.0f} MHz, below the {lock} MHz lock")
+        print(f"WARNING: busy SM clock fell to {sm[0]:.0f} MHz, "
+              f"below the {lock} MHz lock")
     mem_target = float(mem_lock) if mem_lock != "none" else rows[0][2]
     if any(r[1] < mem_target for r in rows):
-        print(f"WARNING: memory clock fell below {mem_target:.0f} MHz during the rounds")
+        print(f"WARNING: memory clock fell below {mem_target:.0f} MHz "
+              "during the rounds")
 
 
 def load(out, arm, shape_set, devices):
@@ -70,17 +80,21 @@ def main():
     base = arms[0]
     devices = set()
     data_by_set = {
-        s: {a: load(out, a, s, devices) for a in arms} for s in ("visible", "hidden")
+        s: {a: load(out, a, s, devices) for a in arms}
+        for s in ("visible", "hidden")
     }
     if len(devices) > 1:
-        sys.exit(f"results come from more than one device: {sorted(map(str, devices))}")
+        sys.exit("results come from more than one device: "
+                 f"{sorted(map(str, devices))}")
     print(f"device: {devices.pop() if devices else 'unknown'}")
     clock_report(out)
     for shape_set, data in data_by_set.items():
         if not data[base]:
             continue
-        print(f"\n[{shape_set}]  median over rounds, us (spread = (max-min)/median over rounds)")
-        head = f"{'shape':<26}" + "".join(f"{a:>12}{'spread':>8}" for a in arms)
+        print(f"\n[{shape_set}]  median over rounds, us "
+              "(spread = (max-min)/median over rounds)")
+        head = f"{'shape':<26}" + "".join(f"{a:>12}{'spread':>8}"
+                                          for a in arms)
         head += "".join(f"{a + '/x':>10}" for a in arms[1:])
         print(head)
         geo = {a: [] for a in arms[1:]}
@@ -106,7 +120,8 @@ def main():
         for a, sps in geo.items():
             if sps:
                 g = statistics.geometric_mean(sps)
-                print(f"speedup of {a} over {base}: geomean {g:.2f}x, min {min(sps):.2f}x, max {max(sps):.2f}x")
+                print(f"speedup of {a} over {base}: geomean {g:.2f}x, "
+                      f"min {min(sps):.2f}x, max {max(sps):.2f}x")
 
 
 if __name__ == "__main__":

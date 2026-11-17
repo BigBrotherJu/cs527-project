@@ -63,9 +63,11 @@ def main():
     if args.base is not None:
         base_device = device(args.base)
         if base_device != report["device"]:
-            print(f"cannot compare: device {report['device']!r} vs base {base_device!r}",
+            print(f"cannot compare: device {report['device']!r} "
+                  f"vs base {base_device!r}",
                   file=sys.stderr)
-            (args.out / "test_counts.json").write_text(json.dumps(report, indent=1) + "\n")
+            (args.out / "test_counts.json").write_text(
+                json.dumps(report, indent=1) + "\n")
             return 2
         report["base"] = str(args.base)
         report["differs_from_base"] = {}
@@ -85,7 +87,8 @@ def main():
         if status == 0:
             print("same outcome as base for every test")
 
-    (args.out / "test_counts.json").write_text(json.dumps(report, indent=1) + "\n")
+    (args.out / "test_counts.json").write_text(
+        json.dumps(report, indent=1) + "\n")
     return status
 
 
