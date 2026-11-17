@@ -203,7 +203,7 @@ def main():
         # SYS_ADMIN; a host that restricts performance counters to admins keeps
         # that code from profiling itself.
         require_profiling_admin_only()
-    image = task.image
+    image = task.warmed_image
     # The agent's container has no GPU to detect the target from. Given the
     # compute capability without a suffix (e.g. 9.0), FlashInfer adds the
     # suffix (a, f or none) as it does for a detected GPU, so these builds

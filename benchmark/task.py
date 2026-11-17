@@ -15,42 +15,74 @@ import subprocess
 import time
 import tomllib
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 # The project; scripts run from here with python -m.
-ROOT = Path(__file__).resolve().parents[1]
+ROOT      = Path(__file__).resolve().parents[1]
 BENCHMARK = ROOT / "benchmark"
 # The docker binary, as mini-swe-agent reads it; needs docker-group membership.
-DOCKER = os.getenv("MSWEA_DOCKER_EXECUTABLE", "docker")
+DOCKER    = os.getenv("MSWEA_DOCKER_EXECUTABLE", "docker")
 # Prefix of the names this project creates on the host: task images
 # (<PREFIX>/<task_id>:<tag>, tags base and sm<arch>), agent volumes and GPU
 # lock files.
-PREFIX = "kernel-task"
+PREFIX    = "kernel-task"
 
 # Paths inside the task image and the containers started from it.
-REPO_DIR = "/workspace/flashinfer"   # the FlashInfer checkout (WORKDIR)
+REPO_DIR      = "/workspace/flashinfer"   # the FlashInfer checkout (WORKDIR)
 JIT_CACHE_DIR = "/root/.cache/flashinfer"
-TASK_MOUNT = "/task"                 # <task>/task, the agent-visible files
-BENCH_SCRIPT = f"{TASK_MOUNT}/bench_task.py"
-EVAL_BIN = "/eval/bin"               # benchmark/evaluation/container
-EVAL_TASK = "/eval/task"             # <task>/eval
-EVAL_PATCH = "/eval/patch.diff"      # the patch being evaluated
-EVAL_OUT = "/out"                    # the result directory on the host
+TASK_MOUNT    = "/task"                   # <task>/task, the agent-visible files
+BENCH_SCRIPT  = f"{TASK_MOUNT}/bench_task.py"
+EVAL_BIN      = "/eval/bin"               # benchmark/evaluation/container
+EVAL_TASK     = "/eval/task"              # <task>/eval
+EVAL_PATCH    = "/eval/patch.diff"        # the patch being evaluated
+EVAL_OUT      = "/out"                    # the result directory on the host
 
 
 @dataclass
 class Task:
+    """A task bound to the GPU a script runs it on (see load_task).
+
+    It mixes the task itself (id, dir, config, image_name, base_image,
+    visible_tests) with the GPU it runs on (gpu, compute_cap, sm,
+    warmed_image), since every script handles one task on one GPU. Split the
+    two when something needs a task without a GPU (e.g. a page listing the
+    tasks) or one task on several GPUs.
+    """
     id: str
-    dir: Path
-    config: dict      # task.toml
-    gpu: str
+    gpu: str          # the GPU's index on this host, as nvidia-smi -i takes
     compute_cap: str  # as nvidia-smi reports it, e.g. "9.0"
-    image: str        # the warmed image for this GPU
 
     @property
-    def image_repo(self):
-        """The task's images without a tag: <PREFIX>/<task_id>."""
+    def dir(self):
+        """The task's directory, benchmark/tasks/<task_id>."""
+        return BENCHMARK / "tasks" / self.id
+
+    @cached_property
+    def config(self):
+        """The task's task.toml, read on first use."""
+        return tomllib.loads((self.dir / "task.toml").read_text())
+
+    @property
+    def sm(self):
+        """The SM version as an integer, e.g. 90."""
+        return int(self.compute_cap.replace(".", ""))
+
+    @property
+    def image_name(self):
+        """The name of the task's images, without a tag:
+        <PREFIX>/<task_id>."""
         return f"{PREFIX}/{self.id}"
+
+    @property
+    def base_image(self):
+        """The image with the task's code, before the warm-up."""
+        return f"{self.image_name}:base"
+
+    @property
+    def warmed_image(self):
+        """The image warmed up for this GPU's architecture."""
+        return f"{self.image_name}:sm{self.sm}"
 
     @property
     def visible_tests(self):
@@ -59,20 +91,17 @@ class Task:
 
 
 def load_task(task_id, gpu):
-    """The task's config and image for GPU <gpu>; exits on an unsupported
-    GPU."""
-    task_dir = BENCHMARK / "tasks" / task_id
-    config = tomllib.loads((task_dir / "task.toml").read_text())
+    """The task on GPU <gpu>; exits on a GPU the task does not support."""
     cc = subprocess.run(["nvidia-smi", "-i", str(gpu),
                          "--query-gpu=compute_cap", "--format=csv,noheader"],
                         capture_output=True, text=True,
                         check=True).stdout.strip()
-    sm = cc.replace(".", "")
-    if int(sm) not in config["supported_sm"]:
-        raise SystemExit(f"task {task_id} is tested only on SM "
-                         f"{config['supported_sm']}; GPU {gpu} is SM{sm}")
-    image = f"{PREFIX}/{task_id}:sm{sm}"
-    return Task(task_id, task_dir, config, str(gpu), cc, image)
+    task = Task(task_id, str(gpu), cc)
+    supported = task.config["supported_sm"]
+    if task.sm not in supported:
+        raise SystemExit(f"task {task_id} is tested only on SM {supported}; "
+                         f"GPU {gpu} is SM{task.sm}")
+    return task
 
 
 def eval_mounts(task, out, patch):

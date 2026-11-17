@@ -8,7 +8,7 @@ pr_merged_at = 2026-09-29T23:34:15Z
 ref_commit = "c3f7334d43072684c25456659551446f8a75120b"
 
 # flashinfer/flashinfer-ci-cu129:20260822-9a0e83b, linux/amd64 digest.
-base_image = """\
+ci_image = """\
   docker.io/flashinfer/flashinfer-ci-cu129@sha256:\
   b0181ed5707140c87a06834ca07676f20e1c212c2c63e58712a8cf6dfdf312c6"""
 

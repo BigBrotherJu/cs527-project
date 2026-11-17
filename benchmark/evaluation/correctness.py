@@ -71,7 +71,7 @@ def run(task, patch, out, base=None):
     container = f"correct-{task.id}-{out.name}-{os.getpid()}"
     docker("run", "-d", "--name", container, "--network", "none",
            "--gpus", f'"device={task.gpu}"', "--ipc=host", *mounts,
-           "-w", REPO_DIR, task.image, "sleep", "infinity",
+           "-w", REPO_DIR, task.warmed_image, "sleep", "infinity",
            stdout=subprocess.DEVNULL)
     try:
         prepare = f"bash {EVAL_BIN}/prepare.sh {patch_arg} {EVAL_OUT}"

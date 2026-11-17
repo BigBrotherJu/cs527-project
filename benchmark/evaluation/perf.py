@@ -65,7 +65,7 @@ def run(task, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
             (out / name).mkdir(exist_ok=True)
             docker("run", "-d", "--name", c, "--network", "none",
                    "--gpus", f'"device={task.gpu}"', "--ipc=host", *mounts,
-                   "-w", REPO_DIR, task.image,
+                   "-w", REPO_DIR, task.warmed_image,
                    "sleep", "infinity", stdout=subprocess.DEVNULL)
             containers.append(c)
             print(f"== {name}: prepare + build", flush=True)

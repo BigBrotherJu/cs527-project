@@ -106,7 +106,7 @@ eval/            evaluation only: ref.patch (the upstream diff), test_hidden_*.p
 | `title`, `upstream_pr` | name of the task and link to the upstream PR | documentation |
 | `pr_created_at`, `pr_merged_at` | when the upstream PR was opened and merged (UTC). The code was public from the first, so a model whose training cutoff falls after it may have seen the solution | documentation, task selection |
 | `ref_commit` | the upstream commit that made the optimization (full hash). Its diff is the reference solution; the task image holds its parent, the code the agent starts from | `image.build` |
-| `base_image` | the image the task image is built on: the FlashInfer CI image that `ci/docker-tags.yml` names at the parent commit, pinned by digest | `image.build` |
+| `ci_image` | the image the task image is built on: the FlashInfer CI image that `ci/docker-tags.yml` names at the parent commit, pinned by digest | `image.build` |
 | `supported_sm` | GPU architectures the task runs on: those its tests cover. Elsewhere the tests skip themselves, so a patch could not be judged | every script, via `task.load_task` |
 | `visible_tests` | upstream tests that reach the kernel. The agent's `run_tests` and the correctness evaluation run them; the image build runs them once, then `bench_task.py`, so compiled JIT modules and cubins are in the image | `image.build`, `evaluation.correctness`, `run_tests` |
 | `hidden_test_dir` | directory of the repository into which evaluation copies the hidden tests, next to the visible ones so both run under the same `conftest.py` | `evaluation.correctness` |
@@ -126,7 +126,7 @@ Images are per GPU architecture, `kernel-task/<id>:sm<arch>` (`sm90` on H100), b
 python3 -m benchmark.image.build <task_id> [gpu]
 ```
 
-This builds `kernel-task/<id>:base` from `base_image` (no GPU needed), then runs the visible tests and `bench_task.py` once on the GPU so that the JIT modules are compiled and the cubins downloaded, and commits the result as `kernel-task/<id>:sm<arch>`. It takes about 15 minutes for `c3f7334d4`.
+This builds `kernel-task/<id>:base` from `ci_image` (no GPU needed), then runs the visible tests and `bench_task.py` once on the GPU so that the JIT modules are compiled and the cubins downloaded, and commits the result as `kernel-task/<id>:sm<arch>`. It takes about 15 minutes for `c3f7334d4`.
 
 ### Correctness
 
