@@ -54,6 +54,7 @@ class Container:
     AGENT_BIN      = "/agent/bin"       # agent_env/bin: buildrun, placeholders
     EXTRA_BIN      = "/agent/extra"     # + index: a run's extra commands
     SCRATCH        = "/scratch"         # the agent's own files, not the repo
+    TMP            = "/tmp"             # tmpfs: writable, the GPU sees none
     DISPATCHER_DIR = "/run/dispatcher"  # the dispatcher's socket directory
 
 

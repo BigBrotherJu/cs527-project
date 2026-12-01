@@ -159,7 +159,7 @@ Warm-ups and timed rounds hold the per-GPU lock (the same one the agents' `build
 
 ### The agent environment
 
-An agent's commands run in an offline CPU container **without a GPU**, started from the task image, where it reads, edits and compiles the code. To run anything on the GPU it prefixes the command with `buildrun`, e.g. `buildrun pytest tests/...`, `buildrun python /task/bench_task.py` or `buildrun ncu ...`:
+An agent's commands run in an offline CPU container **without a GPU**, started from the task image, where it reads, edits and compiles the code. Its root filesystem is read-only: only the work directories (repository, JIT cache, `/scratch`) and a tmpfs at `/tmp` are writable, so the agent cannot change anything (installed packages, the system) that the GPU workers would not see and evaluation, which applies only the repository's diff, would not count. To run anything on the GPU it prefixes the command with `buildrun`, e.g. `buildrun pytest tests/...`, `buildrun python /task/bench_task.py` or `buildrun ncu ...`:
 
 1. The `buildrun` client (`benchmark/agent_env/bin/buildrun`) builds the agent's tree in the CPU container (`build_cmd`).
 2. It sends the command over a Unix socket to the run's dispatcher (`benchmark/agent_env/dispatcher.py`), a thread of the agent's runner on the host.

@@ -42,8 +42,8 @@ CALLS_LOG = "buildrun_calls.jsonl"
 
 # Diff of the working tree against HEAD, untracked files included, built in a
 # scratch index so the agent's own git index is left untouched.
-DIFF_CMD = ("export GIT_INDEX_FILE=/tmp/snapshot.index; git read-tree HEAD && "
-            "git add -A && git diff --cached --binary")
+DIFF_CMD = (f"export GIT_INDEX_FILE={Container.TMP}/snapshot.index; "
+            "git read-tree HEAD && git add -A && git diff --cached --binary")
 
 
 def buildrun_text(task):
@@ -51,6 +51,7 @@ def buildrun_text(task):
     test = task.config.visible_tests[0]
     bench = Container.BENCH_SCRIPT
     task_mount, scratch = Container.TASK_MOUNT, Container.SCRATCH
+    tmp = Container.TMP
     return f"""
 ## Running on a GPU
 
@@ -70,6 +71,10 @@ the same directories (the repository, {task_mount} and {scratch}) and prints
 its output. pytest, ncu and nsys work only through `buildrun`. Put the files
 you create for these runs, such as your own scripts or shapes, under
 {scratch}.
+
+Outside the repository and {scratch}, the filesystem is read-only (installed
+packages included), except {tmp}, which is for your shell's temporary files:
+GPU runs do not see it. Only your changes to the repository are evaluated.
 """
 
 
@@ -161,8 +166,10 @@ class Workspace:
 
     def docker_args(self):
         """docker run options for the agent's container: no network, the
-        work directories, /task, the dispatcher's socket and the commands."""
-        args = ["--network", "none",
+        work directories, /task, the dispatcher's socket and the commands.
+        The rest is read-only but a tmpfs at Container.TMP, so the agent
+        cannot change what the GPU workers and evaluation would not see."""
+        args = ["--network", "none", "--read-only", "--tmpfs", Container.TMP,
                 "-v", f"{self.dispatcher.dir}:{Container.DISPATCHER_DIR}"]
         for path, (host, readonly) in self.mounts.items():
             args += ["-v", f"{host}:{path}" + (":ro" if readonly else "")]
