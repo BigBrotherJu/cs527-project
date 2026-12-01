@@ -10,7 +10,7 @@ cleans up everything around that container:
     filled from the image, mounted by the agent's container and by the GPU
     workers, so the workers see the agent's tree as it is;
   - the dispatcher, with the run's policy and GPU: a core.Gpu of this host,
-    or of another host over ssh (benchmark/remote.py), which then gets a
+    or of another host over ssh (core.RemoteHost), which then gets a
     copy of the work directories before each job;
   - what the agent's container needs: its docker run options (docker_args),
     environment (env) and the directories to put first on its PATH (path);
@@ -104,7 +104,7 @@ class Workspace:
     def __init__(self, task, gpu, out, *, policy=None, bins=(),
                  max_jobs=None, work_root=None, keep_work=False):
         """gpu: the core.Gpu that runs the GPU work, here or on another host
-          (benchmark/remote.py); the agent's container runs here either way.
+          (core.RemoteHost); the agent's container runs here either way.
         policy: the dispatcher's Policy (default: any command).
         bins: host directories of extra commands, put first on the agent's
           PATH, before buildrun and the placeholders.

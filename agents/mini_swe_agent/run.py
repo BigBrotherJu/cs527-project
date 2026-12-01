@@ -45,8 +45,7 @@ from minisweagent.environments import get_environment
 from minisweagent.models import get_model
 from minisweagent.utils.serialize import recursive_merge
 
-from benchmark.core import Container, Task
-from benchmark.remote import add_gpu_args, gpu_from_args
+from benchmark.core import Container, Gpu, Task
 from benchmark.agent_env.dispatcher import GeneralPolicy
 from benchmark.agent_env.workspace import Workspace, buildrun_text, code_version
 
@@ -213,9 +212,9 @@ def main():
                          "(default: <out_dir>/work)")
     ap.add_argument("--keep-work", action="store_true",
                     help="keep the work directories after the run")
-    add_gpu_args(ap)
+    Gpu.add_args(ap)
     a = ap.parse_args()
-    gpu = gpu_from_args(a)
+    gpu = Gpu.from_args(a)
     meta = run_agent(Task(a.task_id), gpu, a.out_dir,
                      load_config(*a.config), label=a.label,
                      policy=GeneralPolicy(),

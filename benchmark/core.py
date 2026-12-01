@@ -1,8 +1,8 @@
 """The benchmark's core objects, used by every script:
 
   Container  paths inside the task image and the containers started from it
-  Host       a machine that runs docker: LocalHost here, RemoteHost
-             (remote.py) over ssh
+  Host       a machine that runs docker: LocalHost here, RemoteHost over
+             ssh
   Gpu        one GPU of a host: its compute capability and its lock
   Task       a task (benchmark/tasks/<id>/task.toml), apart from any GPU
 
@@ -14,8 +14,11 @@ elsewhere its tests skip themselves, so a patch could not be judged.
 
 import contextlib
 import fcntl
+import hashlib
 import os
 import re
+import shlex
+import socket
 import subprocess
 import time
 import tomllib
@@ -147,6 +150,114 @@ class LocalHost(Host):
         return "localhost"
 
 
+class RemoteHost(Host):
+    """The machine <destination> (user@host), reached over ssh with private
+    key <key>: a GPU host, while the agents compile on this machine (the CPU
+    host). Every ssh gets the key explicitly: rsync runs under sudo, as root,
+    whose ssh would not find a key in your home directory.
+
+    The two need no shared filesystem: before each job, push copies the
+    run's mounts here with rsync (only what changed, keeping modification
+    times, so ninja here finds the JIT modules up to date), the worker runs
+    here with docker, and pull copies the writable mounts back. The agent
+    waits for its buildrun command meanwhile, so the two copies never change
+    at the same time.
+
+    A GPU's lock lives here, where evaluation takes it too: an ssh session
+    holds it with flock for each job, so agents on any number of CPU hosts
+    and evaluation here all queue on the same lock.
+
+    Requirements: ssh from the CPU host without a password (a key); rsync
+    and passwordless sudo on both hosts (the work directories belong to
+    root, as the containers that write them run as root, so rsync, mkdir and
+    rm run under sudo at both ends); the task's warmed image on both hosts
+    (the CPU host for the agent's container, this one for the workers)."""
+
+    # Where runs keep their copies of the mounts on the GPU host.
+    WORK = f"/var/tmp/{PREFIX}-work"
+    LOCKED = "locked"  # printed by the lock holder once it has the lock
+
+    def __init__(self, destination, key):
+        self.destination = destination
+        self.options = [
+            "-o", "BatchMode=yes",
+            "-o", "StrictHostKeyChecking=accept-new",
+            "-o", f"UserKnownHostsFile={Path.home() / '.ssh/known_hosts'}",
+            "-i", str(Path(key).expanduser().resolve())]
+
+    def __str__(self):
+        return self.destination
+
+    def cmd(self, argv):
+        return ["ssh", *self.options, self.destination, shlex.join(argv)]
+
+    def docker_cmd(self, argv):
+        return self.cmd(["docker", *argv])
+
+    @contextlib.contextmanager
+    def lock(self, path):
+        """The lock is released when the ssh session ends, also if this
+        process dies."""
+        holder = self.popen(
+            ["flock", path, "sh", "-c",
+             f"echo {self.LOCKED}; exec cat >/dev/null"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        start = time.time()
+        try:
+            if holder.stdout.readline().strip() != self.LOCKED:
+                raise RuntimeError(f"could not lock {path} on {self}")
+            yield time.time() - start
+        finally:
+            holder.stdin.close()  # cat exits, flock releases the lock
+            try:
+                holder.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                holder.kill()
+
+    def push(self, run, mounts):
+        """Raises CalledProcessError, with rsync's message as stderr."""
+        there = {path: (self._path(run, here), readonly)
+                 for path, (here, readonly) in mounts.items()}
+        self.run([*self.SUDO, "mkdir", "-p",
+                  *(remote for remote, _ in there.values())],
+                 check=True, capture_output=True, text=True)
+        for path, (here, _) in mounts.items():
+            self._rsync(f"{here}/", f"{self.destination}:{there[path][0]}/")
+        return there
+
+    def pull(self, run, mounts):
+        """Raises CalledProcessError, with rsync's message as stderr."""
+        for here, readonly in mounts.values():
+            if not readonly:
+                remote = self._path(run, here)
+                self._rsync(f"{self.destination}:{remote}/", f"{here}/")
+
+    def clean(self, run):
+        self.run([*self.SUDO, "rm", "-rf", self._dir(run)],
+                 capture_output=True)
+
+    def _dir(self, run):
+        """Run <run>'s directory on this host, unique together with the
+        name of the machine the run is on."""
+        return f"{self.WORK}/{socket.gethostname()}-{run}"
+
+    def _path(self, run, here):
+        """Where directory <here> of run <run> is copied on this host."""
+        digest = hashlib.sha1(str(here).encode()).hexdigest()[:12]
+        return f"{self._dir(run)}/{digest}"
+
+    def _rsync(self, source, target):
+        local_sudo = ([] if os.geteuid() == 0
+                      else [*self.SUDO, "--preserve-env=SSH_AUTH_SOCK"])
+        subprocess.run(
+            [*local_sudo, "rsync", "-a", "--numeric-ids", "--delete",
+             "-e", shlex.join(["ssh", *self.options]),
+             "--rsync-path", shlex.join([*self.SUDO, "rsync"]),
+             source, target],
+            check=True, capture_output=True, text=True)
+
+
+
 class Gpu:
     """GPU <index> of <host>, as nvidia-smi -i takes it."""
 
@@ -201,6 +312,23 @@ class Gpu:
 
     def __str__(self):
         return f"GPU {self.index} on {self.host}"
+
+    @staticmethod
+    def add_args(ap):
+        """--gpu and --gpu-host, for a runner's argparse parser."""
+        ap.add_argument("--gpu", default="0",
+                        help="the GPU's index on its host (default: 0)")
+        ap.add_argument("--gpu-host", nargs=2,
+                        metavar=("USER@HOST", "SSH_KEY"),
+                        help="run the GPU work on this machine over ssh, "
+                             "logging in with this private key, instead "
+                             "of here")
+
+    @classmethod
+    def from_args(cls, args):
+        """The Gpu that add_args' options name."""
+        host = RemoteHost(*args.gpu_host) if args.gpu_host else LocalHost()
+        return cls(host, args.gpu)
 
 
 @dataclass(frozen=True)

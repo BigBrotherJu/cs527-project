@@ -9,7 +9,7 @@ dispatcher waits for the GPU (one host-wide lock per GPU, so concurrent agents
 queue and never overlap), runs the command in a fresh GPU worker container
 that mounts the run's work directories, and sends back its output and exit
 code. The GPU is a core.Gpu: on this host, or on another one over ssh
-(benchmark/remote.py), in which case its host gets a copy of the work
+(core.RemoteHost), in which case its host gets a copy of the work
 directories before each job and gives the writable ones back after it.
 
 Protocol: one request per connection. The client sends one JSON line,

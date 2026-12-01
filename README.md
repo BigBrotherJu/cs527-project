@@ -66,8 +66,8 @@ The reference should be correct with the same test outcomes as the base, and `lo
 benchmark/                     tasks and their evaluation; any patch can be scored
   tasks/<id>/                  one directory per task (see Task format)
   core.py                      Task (reads task.toml), Gpu (a GPU and its lock), Host
-                               (a machine that runs docker), Container (paths inside)
-  remote.py                    RemoteHost: a GPU machine reached over ssh
+                               (a machine that runs docker, here or over ssh),
+                               Container (paths inside)
   image/                       building task images
     Dockerfile                 the task image: the parent commit on its CI image
     build.py                   docker build + warm-up on a GPU + docker commit
@@ -175,7 +175,7 @@ The work directories are host directories (by default `<run>/work/`, removed aft
 
 ### Compiling on a separate machine
 
-Rebuilding a kernel is CPU-bound and takes minutes, while a GPU command takes seconds, so the number of agents one GPU can serve is limited by CPU cores. The agents can therefore run on a separate CPU machine and send only their GPU work to the GPU machine: with `--gpu-host user@host ssh_key`, the dispatcher copies the run's work directories to the GPU machine with rsync before each `buildrun` command (only what changed, keeping modification times, so the GPU side finds the compiled modules up to date), runs the worker there over ssh, and copies the writable directories back (`RemoteHost` in `benchmark/remote.py`). No shared filesystem is needed. The GPU's lock is taken on the GPU machine, where evaluation takes it too, so agents on any number of CPU machines and evaluation on the GPU machine all queue on one lock. `--gpu` names a GPU of the GPU machine, and its compute capability is read there.
+Rebuilding a kernel is CPU-bound and takes minutes, while a GPU command takes seconds, so the number of agents one GPU can serve is limited by CPU cores. The agents can therefore run on a separate CPU machine and send only their GPU work to the GPU machine: with `--gpu-host user@host ssh_key`, the dispatcher copies the run's work directories to the GPU machine with rsync before each `buildrun` command (only what changed, keeping modification times, so the GPU side finds the compiled modules up to date), runs the worker there over ssh, and copies the writable directories back (`RemoteHost` in `benchmark/core.py`). No shared filesystem is needed. The GPU's lock is taken on the GPU machine, where evaluation takes it too, so agents on any number of CPU machines and evaluation on the GPU machine all queue on one lock. `--gpu` names a GPU of the GPU machine, and its compute capability is read there.
 
 Setup:
 
