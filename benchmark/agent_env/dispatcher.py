@@ -45,8 +45,6 @@ class Job:
     command: str                  # run with bash -lc in the worker
     cwd: str = Container.REPO_DIR  # working directory in the worker
     profiling: bool = True        # GPU performance counters (SYS_ADMIN)
-    # Extra mounts: container path -> (host path, read-only).
-    mounts: dict = field(default_factory=dict)
     env: dict = field(default_factory=dict)     # extra environment variables
     log: dict = field(default_factory=dict)     # extra fields for the log
 
@@ -57,6 +55,10 @@ class Refused(Exception):
 
 class Policy:
     """Turns a request into a Job, and the Job's output into the answer."""
+
+    # Mounts for every GPU worker but not the agent's container (container
+    # path -> (host path, read-only)), e.g. tools the agent must not read.
+    worker_mounts = {}
 
     def job(self, request):
         raise NotImplementedError
@@ -162,7 +164,7 @@ class Dispatcher:
         returncode, seconds: sync_s copying to and from the GPU's host,
         wait_s waiting for the GPU, gpu_s on it)."""
         host = self.gpu.host
-        mounts = {**self.mounts, **job.mounts}
+        mounts = {**self.mounts, **self.policy.worker_mounts}
         start = time.time()
 
         try:
