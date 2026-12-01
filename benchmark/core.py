@@ -204,16 +204,16 @@ class Gpu:
 
 
 @dataclass(frozen=True)
-class Profile:
-    """task.toml's [profile], for profiling tools."""
-    kernel: str  # ncu -k regex: the kernels the task is about
-    shape: str   # shape in task/shapes.json to profile when none is named
-
-
-@dataclass(frozen=True)
 class TaskConfig:
     """task.toml, the one schema of its fields; README.md (Task format) says
     what each means."""
+
+    @dataclass(frozen=True)
+    class Profile:
+        """task.toml's [profile], for profiling tools."""
+        kernel: str  # ncu -k regex: the kernels the task is about
+        shape: str   # shape in task/shapes.json to profile when none is named
+
     title: str
     upstream_pr: str
     pr_created_at: datetime
@@ -230,12 +230,12 @@ class TaskConfig:
     def parse(cls, raw):
         """The TaskConfig of parsed task.toml <raw>; raises ValueError on
         missing or unknown fields, or a malformed value."""
-        problems = (_field_problems(cls, raw)
-                    + _field_problems(Profile, raw.get("profile", {}),
-                                      "profile."))
+        problems = (cls._field_problems(cls, raw)
+                    + cls._field_problems(cls.Profile,
+                                          raw.get("profile", {}), "profile."))
         if problems:
             raise ValueError("task.toml: " + "; ".join(problems))
-        return cls(**{**raw, "profile": Profile(**raw["profile"])})
+        return cls(**{**raw, "profile": cls.Profile(**raw["profile"])})
 
     def __post_init__(self):
         if not re.fullmatch(r"[0-9a-f]{40}", self.ref_commit):
@@ -243,17 +243,17 @@ class TaskConfig:
                              "hash (GitHub refuses short ones), got: "
                              f"{self.ref_commit}")
 
-
-def _field_problems(schema, raw, prefix=""):
-    """What keeps dict <raw> from being dataclass <schema>: missing and
-    unknown fields, named with <prefix>."""
-    names = [f.name for f in fields(schema)]
-    problems = []
-    if missing := [prefix + n for n in names if n not in raw]:
-        problems.append("missing " + ", ".join(missing))
-    if unknown := [prefix + k for k in raw if k not in names]:
-        problems.append("unknown " + ", ".join(unknown))
-    return problems
+    @staticmethod
+    def _field_problems(schema, raw, prefix=""):
+        """What keeps dict <raw> from being dataclass <schema>: missing and
+        unknown fields, named with <prefix>."""
+        names = [f.name for f in fields(schema)]
+        problems = []
+        if missing := [prefix + n for n in names if n not in raw]:
+            problems.append("missing " + ", ".join(missing))
+        if unknown := [prefix + k for k in raw if k not in names]:
+            problems.append("unknown " + ", ".join(unknown))
+        return problems
 
 
 class Task:
