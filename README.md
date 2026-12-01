@@ -171,7 +171,7 @@ Because builds run in the agents' own containers, several agents can run at once
 
 A `Workspace` (`benchmark/agent_env/workspace.py`) sets all of this up for one run, whatever the agent: it fills the work directories from the image, starts the dispatcher with its policy (by default any command), gives the docker options, environment and PATH for the agent's container, and when the run ends writes `final.patch` (the repository's diff, which is what is evaluated) and removes the work directories. `buildrun_text()` is the prompt section that tells an agent how to use `buildrun`.
 
-The work directories are host directories (by default `<run>/work/`, removed after the run; `--work-root` puts them elsewhere).
+The work directories are host directories (`<run>/work/`, removed after the run unless `--keep-work`).
 
 ### Compiling on a separate machine
 
@@ -206,7 +206,7 @@ This installs mini-swe-agent 2.4.6 (and `mcp`, which litellm needs at run time) 
 ~/mswea/bin/python -m agents.mini_swe_agent.run_many c3f7334d4 0 3 ~/runs --parallel 3 -- -c model.model_kwargs.reasoning_effort=medium
 ```
 
-`--parallel N` runs N agents at a time, each compiling with cores/N jobs; `--label` names the runs (`<label>-<k>`, default `agent`) and groups them in evaluation summaries. Options after `--` go to `agents.mini_swe_agent.run` (one run): `-c` specs for mini-swe-agent's config (see [The reference agent](#the-reference-agent)), `--work-root`, `--keep-work`, and `--gpu-host user@host ssh_key` (see [Compiling on a separate machine](#compiling-on-a-separate-machine)). A run that already has `meta.json` is skipped, so the command can be restarted.
+`--parallel N` runs N agents at a time, each compiling with cores/N jobs; `--label` names the runs (`<label>-<k>`, default `agent`) and groups them in evaluation summaries. Options after `--` go to `agents.mini_swe_agent.run` (one run): `-c` specs for mini-swe-agent's config (see [The reference agent](#the-reference-agent)), `--keep-work`, and `--gpu-host user@host ssh_key` (see [Compiling on a separate machine](#compiling-on-a-separate-machine)). A run that already has `meta.json` is skipped, so the command can be restarted.
 
 Each run directory `<out_root>/<task>/<label>-<k>/` holds:
 

@@ -107,7 +107,7 @@ class Workspace:
     """One run's work directories and dispatcher (see the module doc)."""
 
     def __init__(self, task, gpu, out, *, policy=None, bins=(),
-                 max_jobs=None, work_root=None, keep_work=False):
+                 max_jobs=None, keep_work=False):
         """gpu: the core.Gpu that runs the GPU work, here or on another host
           (core.RemoteHost); the agent's container runs here either way.
         policy: the dispatcher's Policy (default: any command).
@@ -115,14 +115,13 @@ class Workspace:
           PATH, before buildrun and the placeholders.
         max_jobs: parallel compile jobs for the agent's builds (default: all
           cores; lower it when agents run concurrently).
-        work_root: where the work directories go (default: <out>/work).
-        keep_work: keep the work directories after the run."""
+        keep_work: keep the work directories (<out>/work) after the run."""
         task.check_gpu(gpu)
         self.task, self.gpu, self.out = task, gpu, Path(out).resolve()
         self.out.mkdir(parents=True, exist_ok=True)
         self.local = LocalHost()  # runs the agent's container
         self.policy = policy or GeneralPolicy()
-        self.root = Path(work_root or self.out / "work").resolve()
+        self.root = self.out / "work"
         self.keep_work = keep_work
         self.image = task.warmed_image(gpu)
         # Names the run's containers: unique per run on this host.

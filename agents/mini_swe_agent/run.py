@@ -106,19 +106,18 @@ def token_usage(messages):
 
 
 def run_agent(task, gpu, out, config, *, label="agent", policy=None,
-              task_text=None, bins=(), max_jobs=None, work_root=None,
-              keep_work=False, meta_extra=None):
+              task_text=None, bins=(), max_jobs=None, keep_work=False,
+              meta_extra=None):
     """Run one attempt at <task>, with the GPU work on <gpu> (a core.Gpu,
     here or on another host), into <out>; return its meta.json.
 
     config: mini-swe-agent's config (load_config).
     task_text: {{task}} in the templates (default: TASK.md and how to run on
       a GPU).
-    policy, bins, max_jobs, work_root, keep_work: see Workspace.
+    policy, bins, max_jobs, keep_work: see Workspace.
     """
     ws = Workspace(task, gpu, out, policy=policy, bins=bins,
-                   max_jobs=max_jobs, work_root=work_root,
-                   keep_work=keep_work)
+                   max_jobs=max_jobs, keep_work=keep_work)
     steps_dir = ws.out / "steps"
     steps_dir.mkdir(exist_ok=False)  # never overwrite a run
     (ws.out / "config.yaml").write_text(
@@ -207,9 +206,6 @@ def main():
                     help="parallel compile jobs for this agent's builds "
                          "(default: all cores; lower it when agents run "
                          "concurrently)")
-    ap.add_argument("--work-root", type=Path,
-                    help="where the work directories go "
-                         "(default: <out_dir>/work)")
     ap.add_argument("--keep-work", action="store_true",
                     help="keep the work directories after the run")
     Gpu.add_args(ap)
@@ -218,8 +214,7 @@ def main():
     meta = run_agent(Task(a.task_id), gpu, a.out_dir,
                      load_config(*a.config), label=a.label,
                      policy=GeneralPolicy(),
-                     max_jobs=a.max_jobs, work_root=a.work_root,
-                     keep_work=a.keep_work)
+                     max_jobs=a.max_jobs, keep_work=a.keep_work)
     print(json.dumps(meta, indent=1, default=str))
 
 
