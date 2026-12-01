@@ -32,10 +32,9 @@ import sys
 from pathlib import Path
 
 from benchmark.core import Container, Gpu, LocalHost, Task
-from benchmark.evaluation import eval_mounts, require_local
+from benchmark.evaluation import STEP_TIMEOUT, eval_mounts, require_local
 
 BENCH = ["python", Container.BENCH_SCRIPT]
-BUILD_TIMEOUT = 1800  # seconds per arm's build
 BENCH_TIMEOUT = 900   # seconds per bench_task.py call (normally < 60)
 
 
@@ -78,11 +77,11 @@ def run(task, gpu, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
             print(f"== {name}: prepare + build", flush=True)
             docker("exec", c, "bash", f"{Container.EVAL_BIN}/prepare.sh",
                    patch_arg, f"{Container.EVAL_OUT}/{name}",
-                   timeout=BUILD_TIMEOUT)
+                   timeout=STEP_TIMEOUT)
             with open(out / name / "build.log", "w") as log:
                 docker("exec", c, "bash", "-c", task.config.build_cmd,
                        stdout=log, stderr=subprocess.STDOUT,
-                       timeout=BUILD_TIMEOUT)
+                       timeout=STEP_TIMEOUT)
             # One untimed pass loads the module and warms the GPU for this
             # arm.
             with gpu.lock(), \

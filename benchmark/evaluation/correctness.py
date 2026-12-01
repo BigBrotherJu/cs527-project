@@ -24,10 +24,9 @@ import sys
 from pathlib import Path
 
 from benchmark.core import Container, Gpu, LocalHost, Task
-from benchmark.evaluation import (COUNTS, STATUS, eval_mounts,
+from benchmark.evaluation import (COUNTS, STATUS, STEP_TIMEOUT, eval_mounts,
                                   require_local)
 
-STEP_TIMEOUT = 1800  # seconds per step; a hung kernel must not hold the GPU
 # Files a previous, possibly interrupted, evaluation may have left in <out>.
 OUTPUTS = (STATUS, f"{STATUS}.partial", COUNTS,
            "visible_tests.xml", "hidden_tests.xml",

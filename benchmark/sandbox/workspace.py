@@ -38,7 +38,6 @@ from benchmark.sandbox.dispatcher import (SOCKET_NAME, Dispatcher,
 
 SANDBOX = Path(__file__).resolve().parent
 
-BUILD_TIMEOUT = 1800  # seconds per build of a buildrun command
 CALLS_LOG = "buildrun_calls.jsonl"
 
 # Diff of the working tree against HEAD, untracked files included, built in a
@@ -156,7 +155,7 @@ class Workspace:
         return {**self.build_env,
                 "BUILDRUN_BUILD_CMD": self.task.config.build_cmd,
                 "BUILDRUN_BUILD_DIR": Container.REPO_DIR,
-                "BUILDRUN_BUILD_TIMEOUT": str(BUILD_TIMEOUT),
+                "BUILDRUN_BUILD_TIMEOUT": str(Dispatcher.BUILD_TIMEOUT),
                 "DISPATCHER_SOCKET":
                     f"{Container.DISPATCHER_DIR}/{SOCKET_NAME}"}
 

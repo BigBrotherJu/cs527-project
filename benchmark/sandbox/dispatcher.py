@@ -35,7 +35,6 @@ from pathlib import Path
 
 from benchmark.core import Container
 
-GPU_TIMEOUT = 1800       # default seconds per command on the GPU
 MAX_OUTPUT = 1_000_000   # characters of output sent back (the tail)
 SOCKET_NAME = "server.sock"
 
@@ -49,7 +48,6 @@ class Job:
     # Extra mounts: container path -> (host path, read-only).
     mounts: dict = field(default_factory=dict)
     env: dict = field(default_factory=dict)     # extra environment variables
-    timeout: int = GPU_TIMEOUT
     log: dict = field(default_factory=dict)     # extra fields for the log
 
 
@@ -75,12 +73,8 @@ class Policy:
 class GeneralPolicy(Policy):
     """Runs any command the agent passed to `buildrun`."""
 
-    def __init__(self, timeout=GPU_TIMEOUT):
-        self.timeout = timeout
-
     def job(self, request):
-        return Job(command=request["command"], cwd=request["cwd"],
-                   timeout=self.timeout)
+        return Job(command=request["command"], cwd=request["cwd"])
 
 
 def worker_args(gpu, mounts, job, env):
@@ -104,10 +98,10 @@ def worker_args(gpu, mounts, job, env):
     return args
 
 
-def run_worker(host, name, args, image, job, cancelled):
+def run_worker(host, name, args, image, job, timeout, cancelled):
     """Run <job> in worker container <name> on <host>; returns (output,
-    returncode, seconds). Stops early, with returncode 124, on the job's
-    timeout or when cancelled() is true."""
+    returncode, seconds). Stops early, with returncode 124, after <timeout>
+    seconds or when cancelled() is true."""
     with tempfile.TemporaryFile() as out:
         start = time.time()
         # bash as the entrypoint: the CUDA image's own prints a banner
@@ -123,8 +117,8 @@ def run_worker(host, name, args, image, job, cancelled):
                     break
                 except subprocess.TimeoutExpired:
                     pass
-                if time.time() - start > job.timeout:
-                    stopped = f"timed out after {job.timeout} s"
+                if time.time() - start > timeout:
+                    stopped = f"timed out after {timeout} s"
                 elif cancelled():
                     stopped = "cancelled: the client disconnected"
                 if stopped:
@@ -149,6 +143,12 @@ class Dispatcher:
     running each job on <gpu> from <image> with <mounts> (container path ->
     (path here, read-only)) and <env>, and logging one JSON line per request
     to <log_path>."""
+
+    # Seconds a buildrun command may spend building the tree in the
+    # agent's container, and running on the GPU. The agent's shell gives a
+    # whole command longer (environment.timeout in the agent's config).
+    BUILD_TIMEOUT = 1800
+    GPU_TIMEOUT = 1800
 
     def __init__(self, policy, gpu, image, mounts, env, log_path, name):
         self.policy, self.gpu, self.image = policy, gpu, image
@@ -236,7 +236,8 @@ class Dispatcher:
         args = worker_args(self.gpu, there, job, self.env)
         with self.gpu.lock() as waited:
             output, returncode, ran = run_worker(
-                host, worker, args, self.image, job, cancelled)
+                host, worker, args, self.image, job, self.GPU_TIMEOUT,
+                cancelled)
 
         start = time.time()
         try:

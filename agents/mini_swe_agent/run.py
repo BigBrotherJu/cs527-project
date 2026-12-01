@@ -47,7 +47,7 @@ from minisweagent.utils.serialize import recursive_merge
 
 from benchmark.core import Container, Task
 from benchmark.remote import add_gpu_args, gpu_from_args
-from benchmark.sandbox.dispatcher import GPU_TIMEOUT, GeneralPolicy
+from benchmark.sandbox.dispatcher import GeneralPolicy
 from benchmark.sandbox.workspace import Workspace, buildrun_text, code_version
 
 CONFIG = Path(__file__).resolve().parent / "config.yaml"
@@ -204,8 +204,6 @@ def main():
                          "mini's -c: a yaml file or key=value; repeatable")
     ap.add_argument("--label", default="agent",
                     help="groups runs in evaluation summaries")
-    ap.add_argument("--gpu-timeout", type=int, default=GPU_TIMEOUT,
-                    help="seconds per command on the GPU")
     ap.add_argument("--max-jobs", type=int,
                     help="parallel compile jobs for this agent's builds "
                          "(default: all cores; lower it when agents run "
@@ -220,7 +218,7 @@ def main():
     gpu = gpu_from_args(a)
     meta = run_agent(Task(a.task_id), gpu, a.out_dir,
                      load_config(*a.config), label=a.label,
-                     policy=GeneralPolicy(timeout=a.gpu_timeout),
+                     policy=GeneralPolicy(),
                      max_jobs=a.max_jobs, work_root=a.work_root,
                      keep_work=a.keep_work)
     print(json.dumps(meta, indent=1, default=str))

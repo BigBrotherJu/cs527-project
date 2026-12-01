@@ -6,6 +6,10 @@ from pathlib import Path
 from benchmark.core import Container, LocalHost
 
 
+# Seconds an evaluation step may take (a build, a test suite, a check): a
+# hung kernel must not hold the GPU.
+STEP_TIMEOUT = 1800
+
 # Files of a correctness.py result directory.
 STATUS = "status.txt"         # "<step> <exit code>" per step, written last
 COUNTS = "test_counts.json"   # per-test outcomes (test_counts.py)

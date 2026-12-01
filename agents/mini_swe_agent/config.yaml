@@ -68,7 +68,9 @@ agent:
   cost_limit: 0
 
 environment:
-  timeout: 2700  # seconds per command, buildrun included
+  # Seconds per command. Longer than a buildrun's build and GPU run
+  # (Dispatcher.BUILD_TIMEOUT + GPU_TIMEOUT) with room to wait for the GPU.
+  timeout: 7200
   container_timeout: 24h
   env:
     PAGER: cat
