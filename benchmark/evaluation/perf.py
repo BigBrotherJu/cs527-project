@@ -91,7 +91,7 @@ def run(task, gpu, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
                        timeout=BENCH_TIMEOUT)
 
         # Hold the GPU for the timed rounds: agents' dispatchers
-        # (sandbox/dispatcher.py) take the same lock, so their GPU work waits
+        # (agent_env/dispatcher.py) take the same lock, so their GPU work waits
         # instead of overlapping the timing.
         with gpu.lock():
             # Lock the SM clock only around the timed rounds: the per-arm

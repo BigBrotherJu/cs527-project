@@ -31,7 +31,7 @@ Each task is a performance commit merged into FlashInfer. The agent starts from 
 
 **Evaluation.** A patch is correct if it passes the visible and hidden tests, matches a PyTorch reference on the visible and hidden shapes, and leaves every test with the same outcome as the unmodified code (so no test can pass by being skipped). Its performance is the speedup over the unmodified code, measured in interleaved rounds with a locked SM clock.
 
-**Sandbox.** The benchmark also provides the environment an agent works in (`benchmark/sandbox/`): the agent edits and compiles in a container without a GPU and builds and runs anything that needs the GPU (tests, benchmarks, profilers) with a `buildrun` command, so several agents can share one GPU. A reference agent (`agents/mini_swe_agent/`) runs [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) in it. Any other agent works too, in the sandbox or not: the benchmark only needs its final patch (see [Bring your own agent](#bring-your-own-agent)).
+**Agent environment.** The benchmark also provides the environment an agent works in (`benchmark/agent_env/`): the agent edits and compiles in a container without a GPU and builds and runs anything that needs the GPU (tests, benchmarks, profilers) with a `buildrun` command, so several agents can share one GPU. A reference agent (`agents/mini_swe_agent/`) runs [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) in it. Any other agent works too, in this environment or not: the benchmark only needs its final patch (see [Bring your own agent](#bring-your-own-agent)).
 
 ## Requirements
 
@@ -79,12 +79,12 @@ benchmark/                     tasks and their evaluation; any patch can be scor
     runs.py                    evaluates every agent run of a task
     summarize_runs.py          per-run and per-label tables
     container/prepare.sh       applies a patch inside an evaluation container
-  sandbox/                     the environment an agent works in
+  agent_env/                   the environment an agent works in
     workspace.py               a run's work directories, dispatcher and container setup
     dispatcher.py              runs `buildrun` commands in GPU workers
     bin/buildrun               the `buildrun` command, in the agent's container
     bin/no-gpu                 placeholder for pytest, ncu and nsys without a GPU
-agents/                        reference agents, built on benchmark/sandbox
+agents/                        reference agents, built on benchmark/agent_env
   mini_swe_agent/
     run.py                     one mini-swe-agent run (also a function, run_agent())
     run_many.py                several runs of a task, in parallel
@@ -157,19 +157,19 @@ Warm-ups and timed rounds hold the per-GPU lock (the same one the agents' `build
 
 ## Running agents
 
-### The sandbox
+### The agent environment
 
 An agent's commands run in an offline CPU container **without a GPU**, started from the task image, where it reads, edits and compiles the code. To run anything on the GPU it prefixes the command with `buildrun`, e.g. `buildrun pytest tests/...`, `buildrun python /task/bench_task.py` or `buildrun ncu ...`:
 
-1. The `buildrun` client (`benchmark/sandbox/bin/buildrun`) builds the agent's tree in the CPU container (`build_cmd`).
-2. It sends the command over a Unix socket to the run's dispatcher (`benchmark/sandbox/dispatcher.py`), a thread of the agent's runner on the host.
+1. The `buildrun` client (`benchmark/agent_env/bin/buildrun`) builds the agent's tree in the CPU container (`build_cmd`).
+2. It sends the command over a Unix socket to the run's dispatcher (`benchmark/agent_env/dispatcher.py`), a thread of the agent's runner on the host.
 3. The dispatcher waits for the GPU's lock, runs the command in a temporary GPU worker container that mounts the run's work directories (repository, JIT cache, `/scratch`) and `/task`, and returns its output and exit code. Workers have no network and get the GPU performance counters, so profilers work.
 
-A `buildrun` command may spend 30 minutes building and 30 minutes on the GPU (`Dispatcher.BUILD_TIMEOUT` and `GPU_TIMEOUT` in `benchmark/sandbox/dispatcher.py`); the agent's shell gives each command two hours (`environment.timeout` in the agent's config), so a command that waits for the GPU behind others is not cut short.
+A `buildrun` command may spend 30 minutes building and 30 minutes on the GPU (`Dispatcher.BUILD_TIMEOUT` and `GPU_TIMEOUT` in `benchmark/agent_env/dispatcher.py`); the agent's shell gives each command two hours (`environment.timeout` in the agent's config), so a command that waits for the GPU behind others is not cut short.
 
 Because builds run in the agents' own containers, several agents can run at once: they compile in parallel on the CPU cores while their GPU work is queued. `pytest`, `ncu` and `nsys` in the CPU container are placeholders that point the agent to `buildrun`, since tests there would only skip themselves.
 
-A `Workspace` (`benchmark/sandbox/workspace.py`) sets all of this up for one run, whatever the agent: it fills the work directories from the image, starts the dispatcher with its policy (by default any command), gives the docker options, environment and PATH for the agent's container, and when the run ends writes `final.patch` (the repository's diff, which is what is evaluated) and removes the work directories. `buildrun_text()` is the prompt section that tells an agent how to use `buildrun`.
+A `Workspace` (`benchmark/agent_env/workspace.py`) sets all of this up for one run, whatever the agent: it fills the work directories from the image, starts the dispatcher with its policy (by default any command), gives the docker options, environment and PATH for the agent's container, and when the run ends writes `final.patch` (the repository's diff, which is what is evaluated) and removes the work directories. `buildrun_text()` is the prompt section that tells an agent how to use `buildrun`.
 
 The work directories are host directories (by default `<run>/work/`, removed after the run; `--work-root` puts them elsewhere).
 
@@ -186,7 +186,7 @@ Setup:
 
 ### The reference agent
 
-The reference agent is [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent), running on the host in a `Workspace`; the model is queried from the host, and the agent's commands run with `docker exec` in the sandbox's container. Everything about mini-swe-agent (the agent's templates and step limit, the model and its arguments, the command timeout) is in one self-contained config, `agents/mini_swe_agent/config.yaml`; its model and environment templates are copied from mini-swe-agent's own `mini.yaml`, so mini's defaults do not change a run. Override it as mini does, with `-c`: another yaml file or `key=value`, e.g. `-c model.model_name=anthropic/claude-x -c model.model_kwargs.reasoning_effort=medium -c agent.step_limit=50`. The agent's prompt is the task's `TASK.md` and how to run on a GPU, inside those templates. Each run saves its merged config as `config.yaml`.
+The reference agent is [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent), running on the host in a `Workspace`; the model is queried from the host, and the agent's commands run with `docker exec` in the agent environment's container. Everything about mini-swe-agent (the agent's templates and step limit, the model and its arguments, the command timeout) is in one self-contained config, `agents/mini_swe_agent/config.yaml`; its model and environment templates are copied from mini-swe-agent's own `mini.yaml`, so mini's defaults do not change a run. Override it as mini does, with `-c`: another yaml file or `key=value`, e.g. `-c model.model_name=anthropic/claude-x -c model.model_kwargs.reasoning_effort=medium -c agent.step_limit=50`. The agent's prompt is the task's `TASK.md` and how to run on a GPU, inside those templates. Each run saves its merged config as `config.yaml`.
 
 ### Setup
 

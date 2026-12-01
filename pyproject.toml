@@ -20,8 +20,8 @@ include = ["benchmark*", "agents*"]
 
 [tool.setuptools.package-data]
 benchmark = ["tasks/**/*", "image/Dockerfile", "evaluation/container/*",
-             "sandbox/bin/*"]
-"agents.mini_swe_agent" = ["prompt.yaml"]
+             "agent_env/bin/*"]
+"agents.mini_swe_agent" = ["config.yaml"]
 
 [tool.setuptools.exclude-package-data]
 "*" = ["__pycache__/*", "*.pyc"]

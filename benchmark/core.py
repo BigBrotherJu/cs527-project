@@ -47,9 +47,9 @@ class Container:
     EVAL_PATCH    = "/eval/patch.diff"       # the patch being evaluated
     EVAL_OUT      = "/out"                   # the evaluation's results
 
-    # The agent's container (benchmark/sandbox).
-    SANDBOX_BIN    = "/sandbox/bin"     # sandbox/bin: buildrun, placeholders
-    EXTRA_BIN      = "/sandbox/extra"   # + index: a run's extra commands
+    # The agent's container (benchmark/agent_env).
+    AGENT_BIN      = "/agent/bin"       # agent_env/bin: buildrun, placeholders
+    EXTRA_BIN      = "/agent/extra"     # + index: a run's extra commands
     SCRATCH        = "/scratch"         # the agent's own files, not the repo
     DISPATCHER_DIR = "/run/dispatcher"  # the dispatcher's socket directory
 

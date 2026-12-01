@@ -3,11 +3,11 @@
     python3 -m agents.mini_swe_agent.run <task_id> <out_dir>
         [-c SPEC ...] [--gpu N] [--gpu-host USER@HOST SSH_KEY] [options]
 
-The model is queried from the host. The agent works in the task's sandbox
-(benchmark.sandbox.workspace): its commands run with docker exec in an
-offline CPU container, where it reads, edits and compiles, and anything that
-needs the GPU it runs with `buildrun`. It can run any command on the GPU,
-profilers included.
+The model is queried from the host. The agent works in the benchmark's agent
+environment (benchmark.agent_env.workspace): its commands run with docker
+exec in an offline CPU container, where it reads, edits and compiles, and
+anything that needs the GPU it runs with `buildrun`. It can run any command
+on the GPU, profilers included.
 
 Everything about mini-swe-agent (agent, model, environment) comes from
 config.yaml, overridden by -c specs as with mini's own -c: more yaml files
@@ -47,8 +47,8 @@ from minisweagent.utils.serialize import recursive_merge
 
 from benchmark.core import Container, Task
 from benchmark.remote import add_gpu_args, gpu_from_args
-from benchmark.sandbox.dispatcher import GeneralPolicy
-from benchmark.sandbox.workspace import Workspace, buildrun_text, code_version
+from benchmark.agent_env.dispatcher import GeneralPolicy
+from benchmark.agent_env.workspace import Workspace, buildrun_text, code_version
 
 CONFIG = Path(__file__).resolve().parent / "config.yaml"
 

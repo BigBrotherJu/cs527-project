@@ -7,10 +7,10 @@ container, which has no GPU.
 
 First builds the current tree here (BUILDRUN_BUILD_CMD in
 BUILDRUN_BUILD_DIR), then sends the command to the run's dispatcher
-(DISPATCHER_SOCKET; see benchmark/sandbox/dispatcher.py), which runs it on
+(DISPATCHER_SOCKET; see benchmark/agent_env/dispatcher.py), which runs it on
 a GPU in the same directories. Prints the command's output and exits with
-its exit code. The Workspace sets the environment variables; only the Python standard library is used, so any
-task image can run it.
+its exit code. The Workspace sets the environment variables; only the
+Python standard library is used, so any task image can run it.
 """
 
 import json

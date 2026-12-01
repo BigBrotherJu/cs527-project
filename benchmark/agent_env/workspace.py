@@ -33,10 +33,10 @@ from importlib import metadata
 from pathlib import Path
 
 from benchmark.core import PREFIX, Container, LocalHost
-from benchmark.sandbox.dispatcher import (SOCKET_NAME, Dispatcher,
-                                          GeneralPolicy)
+from benchmark.agent_env.dispatcher import (SOCKET_NAME, Dispatcher,
+                                            GeneralPolicy)
 
-SANDBOX = Path(__file__).resolve().parent
+AGENT_ENV = Path(__file__).resolve().parent
 
 CALLS_LOG = "buildrun_calls.jsonl"
 
@@ -141,7 +141,7 @@ class Workspace:
         # Commands for the agent's PATH, in order: extra ones first.
         self.bins = {f"{Container.EXTRA_BIN}{i}": Path(b).resolve()
                      for i, b in enumerate(bins)}
-        self.bins[Container.SANDBOX_BIN] = SANDBOX / "bin"
+        self.bins[Container.AGENT_BIN] = AGENT_ENV / "bin"
         self.dispatcher = None
 
     @property

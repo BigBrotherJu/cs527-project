@@ -8,7 +8,7 @@
 #   -c agents/mini_swe_agent/config.yaml -c model.model_name=... \
 #       -c model.model_kwargs.reasoning_effort=medium -c agent.step_limit=50
 # run.py fills in what the run decides: the environment's image, cwd,
-# mounts, env and PATH (benchmark.sandbox.Workspace) and the agent's
+# mounts, env and PATH (benchmark.agent_env.Workspace) and the agent's
 # output_path.
 #
 # Placeholders in the templates:
