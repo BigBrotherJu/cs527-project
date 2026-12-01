@@ -77,66 +77,6 @@ class GeneralPolicy(Policy):
         return Job(command=request["command"], cwd=request["cwd"])
 
 
-def worker_args(gpu, mounts, job, env):
-    """docker run options of a GPU worker: <gpu>, no network, <mounts>
-    (container path -> (path on the GPU's host, read-only)), <env> and the
-    job's, and the repository as its working directory unless the job names
-    a directory inside one of the mounts."""
-    inside = any(Path(job.cwd).is_relative_to(path) for path in mounts)
-    args = [*gpu.docker_args(), "--network", "none",
-            "-w", job.cwd if inside else Container.REPO_DIR]
-
-    for path, (source, readonly) in mounts.items():
-        args += ["-v", f"{source}:{path}" + (":ro" if readonly else "")]
-
-    for key, value in {**env, **job.env}.items():
-        args += ["-e", f"{key}={value}"]
-
-    if job.profiling:
-        args += ["--cap-add", "SYS_ADMIN"]
-
-    return args
-
-
-def run_worker(host, name, args, image, job, timeout, cancelled):
-    """Run <job> in worker container <name> on <host>; returns (output,
-    returncode, seconds). Stops early, with returncode 124, after <timeout>
-    seconds or when cancelled() is true."""
-    with tempfile.TemporaryFile() as out:
-        start = time.time()
-        # bash as the entrypoint: the CUDA image's own prints a banner
-        # into the output.
-        proc = host.docker_popen(
-            "run", "--rm", "--name", name, "--entrypoint", "bash", *args,
-            image, "-lc", job.command, stdout=out, stderr=subprocess.STDOUT)
-        stopped = None
-        try:
-            while True:
-                try:
-                    proc.wait(timeout=0.5)
-                    break
-                except subprocess.TimeoutExpired:
-                    pass
-                if time.time() - start > timeout:
-                    stopped = f"timed out after {timeout} s"
-                elif cancelled():
-                    stopped = "cancelled: the client disconnected"
-                if stopped:
-                    break
-        finally:
-            # Killing the docker client would leave the container (and its
-            # kernel) running; remove it before releasing the GPU.
-            host.docker("rm", "-f", name, capture_output=True, check=False)
-            proc.wait()
-        out.seek(0)
-        output = out.read().decode(errors="replace")
-        returncode = proc.returncode
-        if stopped:
-            output += f"\nbuildrun: {stopped}\n"
-            returncode = 124
-        return output, returncode, time.time() - start
-
-
 class Dispatcher:
     """Run <name>'s dispatcher: serves one request at a time on a Unix
     socket in a fresh directory (mount it into the agent's container),
@@ -202,9 +142,9 @@ class Dispatcher:
 
         self._count += 1
 
-        worker = f"{self.name}-gpu-{self._count}"
+        worker_name = f"{self.name}-gpu-{self._count}"
         output, returncode, times = self._run(job, lambda: _closed(conn),
-                                              worker)
+                                              worker_name)
         # update rec with times from _run, rounded to 0.1 s
         rec.update({k: round(v, 1) for k, v in times.items()})
 
@@ -217,7 +157,7 @@ class Dispatcher:
         self._log(rec, returncode)
         self._answer(wfile, output, returncode)
 
-    def _run(self, job, cancelled, worker):
+    def _run(self, job, cancelled, worker_name):
         """Run <job> as container <worker> on the GPU; returns (output,
         returncode, seconds: sync_s copying to and from the GPU's host,
         wait_s waiting for the GPU, gpu_s on it)."""
@@ -233,11 +173,9 @@ class Dispatcher:
                     {"sync_s": time.time() - start})
         sync = time.time() - start
 
-        args = worker_args(self.gpu, there, job, self.env)
         with self.gpu.lock() as waited:
-            output, returncode, ran = run_worker(
-                host, worker, args, self.image, job, self.GPU_TIMEOUT,
-                cancelled)
+            output, returncode, ran = self._run_worker(job, there, worker_name,
+                                                       cancelled)
 
         start = time.time()
         try:
@@ -250,6 +188,60 @@ class Dispatcher:
 
         return output, returncode, {"sync_s": sync, "wait_s": waited,
                                     "gpu_s": ran}
+
+    def _run_worker(self, job, mounts, name, cancelled):
+        """Run <job> in worker container <name> on the GPU, with <mounts>
+        (container path -> (path on the GPU's host, read-only)); returns
+        (output, returncode, seconds). Stops early, with returncode 124,
+        after GPU_TIMEOUT seconds or when cancelled() is true."""
+        # The repository is the working directory unless the job names a
+        # directory inside one of the mounts.
+        inside = any(Path(job.cwd).is_relative_to(path) for path in mounts)
+        args = [*self.gpu.docker_args(), "--network", "none",
+                "-w", job.cwd if inside else Container.REPO_DIR]
+        for path, (source, readonly) in mounts.items():
+            args += ["-v", f"{source}:{path}" + (":ro" if readonly else "")]
+        for key, value in {**self.env, **job.env}.items():
+            args += ["-e", f"{key}={value}"]
+        if job.profiling:
+            args += ["--cap-add", "SYS_ADMIN"]
+
+        host = self.gpu.host
+        with tempfile.TemporaryFile() as out:
+            start = time.time()
+            # bash as the entrypoint: the CUDA image's own prints a banner
+            # into the output.
+            proc = host.docker_popen(
+                "run", "--rm", "--name", name, "--entrypoint", "bash", *args,
+                self.image, "-lc", job.command,
+                stdout=out, stderr=subprocess.STDOUT)
+            stopped = None
+            try:
+                while True:
+                    try:
+                        proc.wait(timeout=0.5)
+                        break
+                    except subprocess.TimeoutExpired:
+                        pass
+                    if time.time() - start > self.GPU_TIMEOUT:
+                        stopped = f"timed out after {self.GPU_TIMEOUT} s"
+                    elif cancelled():
+                        stopped = "cancelled: the client disconnected"
+                    if stopped:
+                        break
+            finally:
+                # Killing the docker client would leave the container (and
+                # its kernel) running; remove it before releasing the GPU.
+                host.docker("rm", "-f", name, capture_output=True,
+                            check=False)
+                proc.wait()
+            out.seek(0)
+            output = out.read().decode(errors="replace")
+            returncode = proc.returncode
+            if stopped:
+                output += f"\nbuildrun: {stopped}\n"
+                returncode = 124
+            return output, returncode, time.time() - start
 
     def _answer(self, wfile, output, returncode):
         try:
