@@ -43,7 +43,7 @@ SOCKET_NAME = "server.sock"
 class Job:
     """What the worker runs for one request."""
     command: str                  # run with bash -lc in the worker
-    cwd: str = Container.REPO_DIR  # working directory in the worker
+    cwd: str = Container.REPO_DIR  # in the worker; must be in a mount
     profiling: bool = True        # GPU performance counters (SYS_ADMIN)
     env: dict = field(default_factory=dict)     # extra environment variables
     log: dict = field(default_factory=dict)     # extra fields for the log
@@ -136,6 +136,7 @@ class Dispatcher:
 
         try:
             job = self.policy.job(request)
+            self._check_cwd(job)
         except Refused as e:
             self._log({**rec, "refused": str(e)}, 2)
             return self._answer(wfile, f"buildrun: {e}", 2)
@@ -191,16 +192,20 @@ class Dispatcher:
         return output, returncode, {"sync_s": sync, "wait_s": waited,
                                     "gpu_s": ran}
 
+    def _check_cwd(self, job):
+        """Raise Refused unless the job's directory is in a mount, the only
+        directories the workers share with the agent's container."""
+        mounts = {**self.mounts, **self.policy.worker_mounts}
+        if not any(Path(job.cwd).is_relative_to(path) for path in mounts):
+            raise Refused(f"{job.cwd} is not on the GPU; run buildrun in "
+                          f"{Container.REPO_DIR} or {Container.SCRATCH}")
+
     def _run_worker(self, job, mounts, name, cancelled):
         """Run <job> in worker container <name> on the GPU, with <mounts>
         (container path -> (path on the GPU's host, read-only)); returns
         (output, returncode, seconds). Stops early, with returncode 124,
         after GPU_TIMEOUT seconds or when cancelled() is true."""
-        # The repository is the working directory unless the job names a
-        # directory inside one of the mounts.
-        inside = any(Path(job.cwd).is_relative_to(path) for path in mounts)
-        args = [*self.gpu.docker_args(), "--network", "none",
-                "-w", job.cwd if inside else Container.REPO_DIR]
+        args = [*self.gpu.docker_args(), "--network", "none", "-w", job.cwd]
         for path, (source, readonly) in mounts.items():
             args += ["-v", f"{source}:{path}" + (":ro" if readonly else "")]
         for key, value in {**self.env, **job.env}.items():
