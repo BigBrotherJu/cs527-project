@@ -83,8 +83,8 @@ class Dispatcher:
     """Run <name>'s dispatcher: serves one request at a time on a Unix
     socket in a fresh directory (mount it into the agent's container),
     running each job on <gpu> from <image> with <mounts> (container path ->
-    (path here, read-only)) and <env>, and logging one JSON line per request
-    to <log_path>."""
+    (path here, read-only)) and the policy's worker_mounts, and <env>, and
+    logging one JSON line per request to <log_path>."""
 
     # Seconds a buildrun command may spend building the tree in the
     # agent's container, and running on the GPU. The agent's shell gives a
@@ -94,8 +94,11 @@ class Dispatcher:
 
     def __init__(self, policy, gpu, image, mounts, env, log_path, name):
         self.policy, self.gpu, self.image = policy, gpu, image
-        self.mounts, self.env = mounts, env
-        self.log_path, self.name = log_path, name
+        self.env, self.log_path, self.name = env, log_path, name
+        # Every worker's mounts, here and on the GPU's host (the same paths
+        # if that is this host).
+        self.mounts = {**mounts, **policy.worker_mounts}
+        self.there = gpu.host.place(name, self.mounts)
         # Socket paths are limited to about 100 characters, so not under the
         # run's (possibly long) output directory.
         self.dir = Path(tempfile.mkdtemp(prefix="dispatcher-"))
@@ -161,15 +164,14 @@ class Dispatcher:
         self._answer(wfile, output, returncode)
 
     def _run(self, job, cancelled, worker_name):
-        """Run <job> as container <worker> on the GPU; returns (output,
+        """Run <job> as container <worker_name> on the GPU; returns (output,
         returncode, seconds: sync_s copying to and from the GPU's host,
         wait_s waiting for the GPU, gpu_s on it)."""
         host = self.gpu.host
-        mounts = {**self.mounts, **self.policy.worker_mounts}
         start = time.time()
 
         try:
-            there = host.push(self.name, mounts)
+            host.push(self.name, self.mounts)
         except subprocess.CalledProcessError as e:
             return (f"buildrun: could not copy the work directories to "
                     f"{host}:\n{e.stderr}", 1,
@@ -177,12 +179,12 @@ class Dispatcher:
         sync = time.time() - start
 
         with self.gpu.lock() as waited:
-            output, returncode, ran = self._run_worker(job, there, worker_name,
+            output, returncode, ran = self._run_worker(job, worker_name,
                                                        cancelled)
 
         start = time.time()
         try:
-            host.pull(self.name, mounts)
+            host.pull(self.name, self.mounts)
         except subprocess.CalledProcessError as e:
             output += (f"\nbuildrun: could not copy the work directories "
                        f"back from {host}:\n{e.stderr}")
@@ -195,18 +197,18 @@ class Dispatcher:
     def _check_cwd(self, job):
         """Raise Refused unless the job's directory is in a mount, the only
         directories the workers share with the agent's container."""
-        mounts = {**self.mounts, **self.policy.worker_mounts}
-        if not any(Path(job.cwd).is_relative_to(path) for path in mounts):
+        if not any(Path(job.cwd).is_relative_to(path)
+                   for path in self.mounts):
             raise Refused(f"{job.cwd} is not on the GPU; run buildrun in "
                           f"{Container.REPO_DIR} or {Container.SCRATCH}")
 
-    def _run_worker(self, job, mounts, name, cancelled):
-        """Run <job> in worker container <name> on the GPU, with <mounts>
-        (container path -> (path on the GPU's host, read-only)); returns
-        (output, returncode, seconds). Stops early, with returncode 124,
-        after GPU_TIMEOUT seconds or when cancelled() is true."""
+    def _run_worker(self, job, name, cancelled):
+        """Run <job> in worker container <name> on the GPU, with the run's
+        mounts; returns (output, returncode, seconds). Stops early, with
+        returncode 124, after GPU_TIMEOUT seconds or when cancelled() is
+        true."""
         args = [*self.gpu.docker_args(), "--network", "none", "-w", job.cwd]
-        for path, (source, readonly) in mounts.items():
+        for path, (source, readonly) in self.there.items():
             args += ["-v", f"{source}:{path}" + (":ro" if readonly else "")]
         for key, value in {**self.env, **job.env}.items():
             args += ["-e", f"{key}={value}"]

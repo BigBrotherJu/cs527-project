@@ -60,8 +60,8 @@ class Container:
 
 class Host:
     """A machine that runs docker. Subclasses say how commands reach it
-    (cmd, docker_cmd, lock) and how a run's directories get there (push,
-    pull, clean); run, docker and read work through them."""
+    (cmd, docker_cmd, lock) and how a run's directories get there (place,
+    push, pull, clean); run, docker and read work through them."""
 
     # For the files that containers write, which belong to root: every host
     # needs passwordless sudo.
@@ -80,10 +80,14 @@ class Host:
         host; yields the seconds spent waiting."""
         raise NotImplementedError
 
+    def place(self, run, mounts):
+        """Make room on this host for <mounts> (container path -> (path
+        here, read-only)) of run <run>; returns them with this host's
+        paths. Once per run, before push."""
+        raise NotImplementedError
+
     def push(self, run, mounts):
-        """Make <mounts> (container path -> (path here, read-only)) of run
-        <run> available on this host; returns them with this host's
-        paths."""
+        """Bring this host's copy of <mounts> of run <run> up to date."""
         raise NotImplementedError
 
     def pull(self, run, mounts):
@@ -91,7 +95,7 @@ class Host:
         raise NotImplementedError
 
     def clean(self, run):
-        """Remove what push left on this host for run <run>."""
+        """Remove what place and push left on this host for run <run>."""
         raise NotImplementedError
 
     def run(self, argv, **kwargs):
@@ -138,8 +142,11 @@ class LocalHost(Host):
             fcntl.flock(f, fcntl.LOCK_EX)
             yield time.time() - start
 
-    def push(self, run, mounts):
+    def place(self, run, mounts):
         return mounts
+
+    def push(self, run, mounts):
+        pass
 
     def pull(self, run, mounts):
         pass
@@ -157,12 +164,13 @@ class RemoteHost(Host):
     host). Every ssh gets the key explicitly: rsync runs under sudo, as root,
     whose ssh would not find a key in your home directory.
 
-    The two need no shared filesystem: before each job, push copies the
-    run's mounts here with rsync (only what changed, keeping modification
-    times, so ninja here finds the JIT modules up to date), the worker runs
-    here with docker, and pull copies the writable mounts back. The agent
-    waits for its buildrun command meanwhile, so the two copies never change
-    at the same time.
+    The two need no shared filesystem: place makes a directory here for
+    each of the run's mounts, once; before each job, push copies the mounts
+    there with rsync (only what changed, keeping modification times, so
+    ninja here finds the JIT modules up to date), the worker runs here with
+    docker, and pull copies the writable mounts back. The agent waits for
+    its buildrun command meanwhile, so the two copies never change at the
+    same time.
 
     A GPU's lock lives here, where evaluation takes it too: an ssh session
     holds it with flock for each job, so agents on any number of CPU hosts
@@ -215,16 +223,23 @@ class RemoteHost(Host):
             except subprocess.TimeoutExpired:
                 holder.kill()
 
-    def push(self, run, mounts):
-        """Raises CalledProcessError, with rsync's message as stderr."""
+    def place(self, run, mounts):
+        """Raises RuntimeError if the directories cannot be made."""
         there = {path: (self._path(run, here), readonly)
                  for path, (here, readonly) in mounts.items()}
-        self.run([*self.SUDO, "mkdir", "-p",
-                  *(remote for remote, _ in there.values())],
-                 check=True, capture_output=True, text=True)
-        for path, (here, _) in mounts.items():
-            self._rsync(f"{here}/", f"{self.destination}:{there[path][0]}/")
+        made = self.run([*self.SUDO, "mkdir", "-p",
+                         *(remote for remote, _ in there.values())],
+                        capture_output=True, text=True)
+        if made.returncode:
+            raise RuntimeError(f"could not make the run's directories on "
+                               f"{self}: {made.stderr}")
         return there
+
+    def push(self, run, mounts):
+        """Raises CalledProcessError, with rsync's message as stderr."""
+        for here, _ in mounts.values():
+            remote = self._path(run, here)
+            self._rsync(f"{here}/", f"{self.destination}:{remote}/")
 
     def pull(self, run, mounts):
         """Raises CalledProcessError, with rsync's message as stderr."""
