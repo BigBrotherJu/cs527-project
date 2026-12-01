@@ -1,0 +1,7 @@
+#!/bin/sh
+# Placeholder for commands that need a GPU (pytest, ncu, nsys), first on the
+# agent's PATH: without a GPU, tests would only skip themselves.
+name=$(basename "$0")
+echo "$name: this shell has no GPU; build and run it on one with" \
+  "buildrun $name ..." >&2
+exit 2

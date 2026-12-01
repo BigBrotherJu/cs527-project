@@ -1,0 +1,27 @@
+# The benchmark (benchmark) and its reference agent (agents), installable
+# with pip in any mode: from a clone of the repository (pip install -e .
+# while developing) or from git (pip install git+<repository url>@<tag>).
+# The tasks and the files mounted into containers are package data.
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "realflashinferbench"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[project.optional-dependencies]
+agent = ["mini-swe-agent==2.4.6", "pyyaml", "mcp"]
+
+[tool.setuptools.packages.find]
+include = ["benchmark*", "agents*"]
+
+[tool.setuptools.package-data]
+benchmark = ["tasks/**/*", "image/Dockerfile", "evaluation/container/*",
+             "sandbox/bin/*"]
+"agents.mini_swe_agent" = ["prompt.yaml"]
+
+[tool.setuptools.exclude-package-data]
+"*" = ["__pycache__/*", "*.pyc"]

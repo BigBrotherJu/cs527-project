@@ -18,6 +18,8 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from benchmark.evaluation import COUNTS
+
 SUITES = ("visible", "hidden")
 
 
@@ -67,7 +69,7 @@ def main():
             print(f"cannot compare: device {report['device']!r} "
                   f"vs base {base_device!r}",
                   file=sys.stderr)
-            (args.out / "test_counts.json").write_text(
+            (args.out / COUNTS).write_text(
                 json.dumps(report, indent=1) + "\n")
             return 2
         report["base"] = str(args.base)
@@ -88,7 +90,7 @@ def main():
         if status == 0:
             print("same outcome as base for every test")
 
-    (args.out / "test_counts.json").write_text(
+    (args.out / COUNTS).write_text(
         json.dumps(report, indent=1) + "\n")
     return status
 

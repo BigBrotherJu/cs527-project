@@ -18,8 +18,9 @@ temperature and throttle reasons every 500 ms during the rounds; the summary
 flags power or thermal throttling and SM or memory clocks below their targets.
 
 Each arm's module is built without the GPU lock; its warm-up and the timed
-rounds hold the lock, which agents' tools take too. A build or bench call that
-exceeds its timeout aborts the evaluation (containers removed, clocks reset).
+rounds hold the lock, which agents' GPU commands take too. A build or bench
+call that exceeds its timeout aborts the evaluation (containers removed, clocks
+reset).
 """
 
 import argparse
@@ -30,24 +31,30 @@ import subprocess
 import sys
 from pathlib import Path
 
-from benchmark.task import (BENCH_SCRIPT, EVAL_BIN, EVAL_OUT, EVAL_TASK,
-                            REPO_DIR, ROOT, docker, eval_mounts, gpu_lock,
-                            load_task)
+from benchmark.core import Container, Gpu, LocalHost, Task
+from benchmark.evaluation import eval_mounts, require_local
 
-BENCH = ["python", BENCH_SCRIPT]
+BENCH = ["python", Container.BENCH_SCRIPT]
 BUILD_TIMEOUT = 1800  # seconds per arm's build
 BENCH_TIMEOUT = 900   # seconds per bench_task.py call (normally < 60)
 
 
-def query(gpu, field):
-    return subprocess.run(["nvidia-smi", "-i", gpu, f"--query-gpu={field}",
-                           "--format=csv,noheader,nounits"],
-                          capture_output=True, text=True).stdout.strip()
+def default_clock(gpu, kind):
+    """The GPU's default applications clock of <kind> (graphics, memory)
+    in MHz, or None if it has none."""
+    try:
+        return gpu.query(f"clocks.default_applications.{kind}")
+    except subprocess.CalledProcessError:
+        return None
 
 
-def run(task, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
+def run(task, gpu, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
         mem_clock=None, nvsmi="sudo nvidia-smi"):
-    """Time <arms>, a list of (name, patch|"none"), into <out>."""
+    """Time <arms>, a list of (name, patch|"none"), on <gpu> (of this host)
+    into <out>."""
+    require_local(gpu)
+    task.check_gpu(gpu)
+    docker = gpu.host.docker
     if len(arms) < 2:
         raise SystemExit("need at least two arms")
     out = Path(out).resolve()
@@ -64,36 +71,35 @@ def run(task, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
             mounts, patch_arg = eval_mounts(task, out, patch)
             (out / name).mkdir(exist_ok=True)
             docker("run", "-d", "--name", c, "--network", "none",
-                   "--gpus", f'"device={task.gpu}"', "--ipc=host", *mounts,
-                   "-w", REPO_DIR, task.warmed_image,
+                   *gpu.docker_args(), *mounts,
+                   "-w", Container.REPO_DIR, task.warmed_image(gpu),
                    "sleep", "infinity", stdout=subprocess.DEVNULL)
             containers.append(c)
             print(f"== {name}: prepare + build", flush=True)
-            docker("exec", c, "bash", f"{EVAL_BIN}/prepare.sh", patch_arg,
-                   f"{EVAL_OUT}/{name}", timeout=BUILD_TIMEOUT)
+            docker("exec", c, "bash", f"{Container.EVAL_BIN}/prepare.sh",
+                   patch_arg, f"{Container.EVAL_OUT}/{name}",
+                   timeout=BUILD_TIMEOUT)
             with open(out / name / "build.log", "w") as log:
-                docker("exec", c, "bash", "-c", task.config["build_cmd"],
+                docker("exec", c, "bash", "-c", task.config.build_cmd,
                        stdout=log, stderr=subprocess.STDOUT,
                        timeout=BUILD_TIMEOUT)
             # One untimed pass loads the module and warms the GPU for this
             # arm.
-            with gpu_lock(task.gpu), \
+            with gpu.lock(), \
                     open(out / name / "warmup.log", "w") as log:
                 docker("exec", c, *BENCH, "--repeat-ms", "20",
                        stdout=log, stderr=subprocess.STDOUT,
                        timeout=BENCH_TIMEOUT)
 
-        # Hold the GPU for the timed rounds: agents' tools (gpu_tools.py) take
-        # the same lock, so their GPU work waits instead of overlapping the
-        # timing.
-        with gpu_lock(task.gpu):
+        # Hold the GPU for the timed rounds: agents' dispatchers
+        # (sandbox/dispatcher.py) take the same lock, so their GPU work waits
+        # instead of overlapping the timing.
+        with gpu.lock():
             # Lock the SM clock only around the timed rounds: the per-arm
             # builds above are CPU-bound.
             if lock_clocks:
-                sm_clock = sm_clock or query(
-                    task.gpu, "clocks.default_applications.graphics")
-                mem_clock = mem_clock or query(
-                    task.gpu, "clocks.default_applications.memory")
+                sm_clock = sm_clock or default_clock(gpu, "graphics")
+                mem_clock = mem_clock or default_clock(gpu, "memory")
                 if not (str(sm_clock).isdigit()
                         and str(mem_clock).isdigit()):
                     raise SystemExit(
@@ -101,15 +107,13 @@ def run(task, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
                         f"({sm_clock}, {mem_clock}); "
                         "pass --sm-clock and --mem-clock")
                 locked = True
-                subprocess.run([*nvsmi, "-i", task.gpu,
-                                "-lgc", f"{sm_clock},{sm_clock}"],
-                               stdout=subprocess.DEVNULL, check=True)
-                print(f"locked GPU {task.gpu} SM clock at {sm_clock} MHz; "
+                gpu.lock_clocks(sm_clock, nvsmi)
+                print(f"locked GPU {gpu.index} SM clock at {sm_clock} MHz; "
                       f"expecting memory at {mem_clock} MHz", flush=True)
                 (out / "clocks.txt").write_text(
                     f"sm_lock_mhz={sm_clock}\nmem_lock_mhz={mem_clock}\n")
             else:
-                print(f"GPU {task.gpu} clocks NOT locked (--no-lock-clocks)",
+                print(f"GPU {gpu.index} clocks NOT locked (--no-lock-clocks)",
                       flush=True)
                 (out / "clocks.txt").write_text(
                     "sm_lock_mhz=none\nmem_lock_mhz=none\n")
@@ -117,30 +121,29 @@ def run(task, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
             # Newer drivers renamed clocks_throttle_reasons to
             # clocks_event_reasons.
             reasons = "clocks_event_reasons.active"
-            if subprocess.run(["nvidia-smi", "-i", task.gpu,
-                               f"--query-gpu={reasons}",
-                               "--format=csv,noheader"],
-                              capture_output=True).returncode:
+            try:
+                gpu.query(reasons)
+            except subprocess.CalledProcessError:
                 reasons = "clocks_throttle_reasons.active"
             with open(out / "clocks_log.csv", "w") as log:
-                sampler = subprocess.Popen(
-                    ["nvidia-smi", "-i", task.gpu, "-lms", "500",
-                     "--format=csv,noheader,nounits",
-                     "--query-gpu=timestamp,clocks.sm,clocks.mem,"
-                     "clocks.max.memory,power.draw,"
-                     f"temperature.gpu,{reasons}"], stdout=log)
+                sampler = gpu.host.popen(
+                    gpu.smi("-lms", "500", "--format=csv,noheader,nounits",
+                            "--query-gpu=timestamp,clocks.sm,clocks.mem,"
+                            "clocks.max.memory,power.draw,"
+                            f"temperature.gpu,{reasons}"), stdout=log)
 
             for r in range(1, rounds + 1):
                 for i in range(len(arms)):
                     k = (i + r - 1) % len(arms)
                     name, c = names[k], containers[k]
                     print(f"== round {r}/{rounds}: {name}", flush=True)
+                    result = f"{Container.EVAL_OUT}/{name}/r{r}"
                     docker("exec", c, *BENCH,
-                           "--json", f"{EVAL_OUT}/{name}/r{r}_visible.json",
+                           "--json", f"{result}_visible.json",
                            stdout=subprocess.DEVNULL, timeout=BENCH_TIMEOUT)
-                    docker("exec", c, *BENCH,
-                           "--shapes", f"{EVAL_TASK}/hidden_shapes.json",
-                           "--json", f"{EVAL_OUT}/{name}/r{r}_hidden.json",
+                    docker("exec", c, *BENCH, "--shapes",
+                           f"{Container.EVAL_TASK}/hidden_shapes.json",
+                           "--json", f"{result}_hidden.json",
                            stdout=subprocess.DEVNULL, timeout=BENCH_TIMEOUT)
     finally:
         if sampler:
@@ -148,15 +151,14 @@ def run(task, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
             sampler.wait()
         for c in containers:
             docker("rm", "-f", c, capture_output=True, check=False)
-        if locked and subprocess.run([*nvsmi, "-i", task.gpu, "-rgc"],
-                                     stdout=subprocess.DEVNULL).returncode:
-            print(f"WARNING: failed to reset GPU {task.gpu} clocks",
+        if locked and not gpu.reset_clocks(nvsmi):
+            print(f"WARNING: failed to reset GPU {gpu.index} clocks",
                   file=sys.stderr)
 
     summary = subprocess.run(
         [sys.executable, "-m", "benchmark.evaluation.summarize_perf", out,
          *names],
-        cwd=ROOT, capture_output=True, text=True)
+        capture_output=True, text=True)
     print(summary.stdout, end="", flush=True)
     (out / "summary.txt").write_text(summary.stdout)
     if summary.returncode:
@@ -196,7 +198,8 @@ def main():
     if any("=" not in arm for arm in a.arms):
         ap.error("arms are name=patch (or name=none)")
     arms = [tuple(arm.split("=", 1)) for arm in a.arms]
-    run(load_task(a.task_id, a.gpu), a.out_dir, a.rounds, arms,
+    gpu = Gpu(LocalHost(), a.gpu)
+    run(Task(a.task_id), gpu, a.out_dir, a.rounds, arms,
         **clock_kwargs(a))
 
 

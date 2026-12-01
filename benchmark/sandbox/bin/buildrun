@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Build the current tree, then run a command on a GPU, from the agent's
+container, which has no GPU.
+
+    buildrun COMMAND [ARG ...]    e.g. buildrun pytest tests/x.py -x
+    buildrun 'COMMAND | ...'      a pipeline or several commands, quoted
+
+First builds the current tree here (BUILDRUN_BUILD_CMD in
+BUILDRUN_BUILD_DIR), then sends the command to the run's dispatcher
+(DISPATCHER_SOCKET; see benchmark/sandbox/dispatcher.py), which runs it on
+a GPU in the same directories. Prints the command's output and exits with
+its exit code. The Workspace sets the environment variables; only the Python standard library is used, so any
+task image can run it.
+"""
+
+import json
+import os
+import shlex
+import socket
+import subprocess
+import sys
+import time
+
+BUILD_LOG_TAIL = 8000  # characters of a failed build's output shown
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        sys.exit(0 if args else 2)
+    # One argument may be a whole shell command line; several are one
+    # command, quoted back for the remote shell.
+    command = args[0] if len(args) == 1 else shlex.join(args)
+
+    start = time.time()
+    try:
+        build = subprocess.run(
+            ["bash", "-lc", os.environ["BUILDRUN_BUILD_CMD"]],
+            cwd=os.environ["BUILDRUN_BUILD_DIR"], capture_output=True,
+            text=True,
+            timeout=int(os.environ["BUILDRUN_BUILD_TIMEOUT"]))
+    except subprocess.TimeoutExpired as e:
+        sys.exit(f"buildrun: build timed out after {e.timeout} s")
+    if build.returncode:
+        log = (build.stdout + build.stderr)[-BUILD_LOG_TAIL:]
+        print(f"buildrun: build failed:\n{log}", file=sys.stderr)
+        sys.exit(build.returncode)
+
+    request = {"command": command, "cwd": os.getcwd(),
+               "build_s": round(time.time() - start, 1)}
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect(os.environ["DISPATCHER_SOCKET"])
+        s.sendall(json.dumps(request).encode() + b"\n")
+        data = b""
+        while chunk := s.recv(1 << 16):
+            data += chunk
+    answer = json.loads(data)
+    sys.stdout.write(answer["output"])
+    sys.exit(answer["returncode"])
+
+
+if __name__ == "__main__":
+    main()

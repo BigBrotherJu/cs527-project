@@ -12,11 +12,10 @@ offline).
 
 import argparse
 import os
-import re
+import shlex
 from pathlib import Path
 
-from benchmark.task import (BENCH_SCRIPT, REPO_DIR, TASK_MOUNT, docker,
-                            load_task)
+from benchmark.core import Container, Gpu, LocalHost, Task
 
 
 def main():
@@ -24,45 +23,49 @@ def main():
     ap.add_argument("task_id")
     ap.add_argument("gpu", nargs="?", default="0")
     a = ap.parse_args()
-    task = load_task(a.task_id, a.gpu)
-    ref_commit = task.config["ref_commit"]
-    if not re.fullmatch(r"[0-9a-f]{40}", ref_commit):
-        raise SystemExit("ref_commit must be a full 40-char hash "
-                         f"(GitHub refuses short ones), got: {ref_commit}")
+    gpu = Gpu(LocalHost(), a.gpu)
+    task = Task(a.task_id)
+    task.check_gpu(gpu)
+    docker = gpu.host.docker
+    ref_commit = task.config.ref_commit
 
     image_name = task.image_name
     base_image = task.base_image
-    warmed_image = task.warmed_image
+    warmed_image = task.warmed_image(gpu)
 
     print(f"== build {base_image}", flush=True)
     docker("build",
-           "--build-arg", f"CI_IMAGE={task.config['ci_image']}",
+           "--build-arg", f"CI_IMAGE={task.config.ci_image}",
            "--build-arg", f"REF_COMMIT={ref_commit}",
-           "--build-arg", f"REPO_DIR={REPO_DIR}",
-           "--build-arg", f"TASK_MOUNT={TASK_MOUNT}",
-           "--build-context", f"task={task.dir}/task",
+           "--build-arg", f"REPO_DIR={Container.REPO_DIR}",
+           "--build-arg", f"TASK_MOUNT={Container.TASK_MOUNT}",
+           "--build-context", f"task={task.visible_dir}",
            "-t", base_image, Path(__file__).parent)  # Dockerfile's directory
 
-    # The JIT cache lands in JIT_CACHE_DIR, under root's home, so agent and
-    # evaluation containers must run as root with HOME=/root. The amend folds
-    # anything the warm-up left in the tree into the initial commit, out of
-    # the agent's diff.
+    # The JIT cache lands in Container.JIT_CACHE_DIR, under root's home, so
+    # agent and evaluation containers must run as root with HOME=/root. The
+    # amend folds anything the warm-up left in the tree into the initial
+    # commit, out of the agent's diff.
     # FLASHINFER_JIT_VERBOSE is exported inside bash: a -e variable would be
     # baked into the committed image. FLASHINFER_JIT_DEBUG=0 is required with
     # it: unset, the JIT treats VERBOSE=1 as a debug build (-O0, ~100x slower),
     # whose cache entries a normal run would not reuse.
-    print(f"== warm up on GPU {task.gpu} -> {warmed_image}", flush=True)
+    print(f"== warm up on {gpu} -> {warmed_image}", flush=True)
     warm_cmd = ("set -e; "
                 "export FLASHINFER_JIT_VERBOSE=1 FLASHINFER_JIT_DEBUG=0; "
-                f"pytest -q {task.visible_tests}; python {BENCH_SCRIPT}; "
+                f"pytest -q {shlex.join(task.config.visible_tests)}; "
+                f"python {Container.BENCH_SCRIPT}; "
                 "git add -A; git commit -q --amend --no-edit; "
                 "git status --short")
     tmp_container = f"warm-{task.id}-{os.getpid()}"
     try:
-        docker("run", "--name", tmp_container, "--gpus", f'"device={task.gpu}"',
-               "--ipc=host", "-w", REPO_DIR, base_image,
+        docker("run", "--name", tmp_container, *gpu.docker_args(),
+               "-w", Container.REPO_DIR, base_image,
                "bash", "-c", warm_cmd)
-        docker("commit", "--change", 'CMD ["sleep", "infinity"]',
+        # Keep the base image's CMD: commit would take the warm-up's.
+        cmd = docker("image", "inspect", "--format", "{{json .Config.Cmd}}",
+                     base_image, capture_output=True, text=True).stdout
+        docker("commit", "--change", f"CMD {cmd.strip()}",
                tmp_container, warmed_image, capture_output=True)
     finally:
         docker("rm", "-f", tmp_container, capture_output=True, check=False)

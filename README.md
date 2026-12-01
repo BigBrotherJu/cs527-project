@@ -18,7 +18,7 @@ Each task is a performance commit merged into FlashInfer. The agent starts from 
 - [Repository layout](#repository-layout)
 - [Task format](#task-format)
 - [Benchmark](#benchmark)
-- [Agent experiment](#agent-experiment)
+- [Running agents](#running-agents)
 
 ## Overview
 
@@ -31,17 +31,17 @@ Each task is a performance commit merged into FlashInfer. The agent starts from 
 
 **Evaluation.** A patch is correct if it passes the visible and hidden tests, matches a PyTorch reference on the visible and hidden shapes, and leaves every test with the same outcome as the unmodified code (so no test can pass by being skipped). Its performance is the speedup over the unmodified code, measured in interleaved rounds with a locked SM clock.
 
-**Agent experiment.** In a *delegated* setting, where the hotspot and the bottleneck are given, how much does profiler feedback help? The same agent runs in five arms that differ only in its feedback tools, from test results alone to full Nsight Compute reports (see [Arms](#arms)).
+**Sandbox.** The benchmark also provides the environment an agent works in (`benchmark/sandbox/`): the agent edits and compiles in a container without a GPU and builds and runs anything that needs the GPU (tests, benchmarks, profilers) with a `buildrun` command, so several agents can share one GPU. A reference agent (`agents/mini_swe_agent/`) runs [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) in it. Any other agent works too, in the sandbox or not: the benchmark only needs its final patch (see [Bring your own agent](#bring-your-own-agent)).
 
 ## Requirements
 
-- A Linux machine with an NVIDIA GPU of an architecture the task supports. It has to be a VM or bare metal, not a container: the agent experiment starts its own containers and controls which of them may use the GPU performance counters.
+- A Linux machine with an NVIDIA GPU of an architecture the task supports. It has to be a VM or bare metal, not a container: the scripts start their own containers, some with the GPU performance counters.
 - Docker with the NVIDIA Container Toolkit. The scripts call plain `docker` (mini-swe-agent cannot use `sudo docker`), so add yourself to the docker group once and log in again: `sudo usermod -aG docker $USER`.
 - Python 3.11 or newer on the host.
-- `sudo nvidia-smi`, to lock the SM clock during timing (or pass `--no-lock-clocks`).
-- For the agent experiment only: mini-swe-agent, a model API key, and GPU performance counters restricted to admins (see [Setup](#setup)).
+- Passwordless `sudo`: the work directories that agents' containers write belong to root and are removed with `sudo rm`, and timing locks the SM clock with `sudo nvidia-smi` (or pass `--no-lock-clocks`).
+- For running agents only: mini-swe-agent and a model API key (see [Setup](#setup)).
 
-All commands run from this directory with `python3 -m`.
+The commands are Python modules, run with `python3 -m`: from this directory, or from anywhere once the project is installed with pip, editable from a clone of this repository (`pip install -e .`) or from git (`pip install 'git+<repository url>@<tag>'`). The tasks and the files the scripts mount into containers are installed with the code.
 
 ## Quick start
 
@@ -60,12 +60,14 @@ The reference should be correct with the same test outcomes as the base, and `lo
 
 ## Repository layout
 
-`agent/` uses `benchmark/`, never the other way round.
+`agents/` uses `benchmark/`, never the other way round.
 
 ```
 benchmark/                     tasks and their evaluation; any patch can be scored
   tasks/<id>/                  one directory per task (see Task format)
-  task.py                      reads task.toml; paths, image names, mounts, GPU lock
+  core.py                      Task (reads task.toml), Gpu (a GPU and its lock), Host
+                               (a machine that runs docker), Container (paths inside)
+  remote.py                    RemoteHost: a GPU machine reached over ssh
   image/                       building task images
     Dockerfile                 the task image: the parent commit on its CI image
     build.py                   docker build + warm-up on a GPU + docker commit
@@ -74,15 +76,20 @@ benchmark/                     tasks and their evaluation; any patch can be scor
     perf.py                    interleaved, clock-locked timing of several patches
     test_counts.py             per-test outcomes, compared with the baseline
     summarize_perf.py          speedups and clock report from perf's rounds
+    runs.py                    evaluates every agent run of a task
+    summarize_runs.py          per-run and per-label tables
     container/prepare.sh       applies a patch inside an evaluation container
-agent/                         the agent experiment
-  run_agent.py                 one mini-swe-agent run
-  run_agents.py                several runs per arm, in parallel
-  gpu_tools.py                 run_tests / bench / profile for GPU-less agent containers
-  prompt.yaml                  the agent's prompt templates
-  container/profile_task.py    the profile tool, inside a GPU worker
-  eval_runs.py                 evaluates every run of a task
-  summarize_runs.py            per-run and per-arm tables
+  sandbox/                     the environment an agent works in
+    workspace.py               a run's work directories, dispatcher and container setup
+    dispatcher.py              runs `buildrun` commands in GPU workers
+    bin/buildrun               the `buildrun` command, in the agent's container
+    bin/no-gpu                 placeholder for pytest, ncu and nsys without a GPU
+agents/                        reference agents, built on benchmark/sandbox
+  mini_swe_agent/
+    run.py                     one mini-swe-agent run (also a function, run_agent())
+    run_many.py                several runs of a task, in parallel
+    config.yaml                mini-swe-agent's config: templates, model, limits
+pyproject.toml                 the package: benchmark and agents, with the tasks as package data
 local-results/                 results kept locally (not in git)
 ```
 
@@ -99,7 +106,7 @@ eval/            evaluation only: ref.patch (the upstream diff), test_hidden_*.p
                  (hidden tests), hidden_shapes.json (hidden benchmark shapes)
 ```
 
-`task.toml` fields (comments in it explain only what is specific to that task):
+`task.toml` fields (comments in it explain only what is specific to that task). Their one schema is the `TaskConfig` dataclass in `benchmark/core.py`: a task.toml with a missing or unknown field, or a short `ref_commit`, is refused when the task is loaded.
 
 | field | meaning | used by |
 |---|---|---|
@@ -107,12 +114,12 @@ eval/            evaluation only: ref.patch (the upstream diff), test_hidden_*.p
 | `pr_created_at`, `pr_merged_at` | when the upstream PR was opened and merged (UTC). The code was public from the first, so a model whose training cutoff falls after it may have seen the solution | documentation, task selection |
 | `ref_commit` | the upstream commit that made the optimization (full hash). Its diff is the reference solution; the task image holds its parent, the code the agent starts from | `image.build` |
 | `ci_image` | the image the task image is built on: the FlashInfer CI image that `ci/docker-tags.yml` names at the parent commit, pinned by digest | `image.build` |
-| `supported_sm` | GPU architectures the task runs on: those its tests cover. Elsewhere the tests skip themselves, so a patch could not be judged | every script, via `task.load_task` |
+| `supported_sm` | GPU architectures the task runs on: those its tests cover. Elsewhere the tests skip themselves, so a patch could not be judged | every script that uses a GPU, via `core.Task.check_gpu` |
 | `visible_tests` | upstream tests that reach the kernel. The agent's `run_tests` and the correctness evaluation run them; the image build runs them once, then `bench_task.py`, so compiled JIT modules and cubins are in the image | `image.build`, `evaluation.correctness`, `run_tests` |
 | `hidden_test_dir` | directory of the repository into which evaluation copies the hidden tests, next to the visible ones so both run under the same `conftest.py` | `evaluation.correctness` |
-| `build_cmd` | compiles the JIT module of the task's kernel. It runs in the agent's GPU-less container before each tool call, so the GPU worker only loads the module | `gpu_tools` |
-| `profile.kernel` | `ncu -k` regex: the kernels the `profile` tool reports on | `gpu_tools` |
-| `profile.shape` | shape in `task/shapes.json` that `profile` uses when the agent names none | `gpu_tools`, the agent's prompt |
+| `build_cmd` | compiles the JIT module of the task's kernel. It runs in the agent's GPU-less container before each `buildrun` command, and in evaluation before the GPU steps, so the GPU work only loads the module | the `buildrun` command, `evaluation.correctness`, `evaluation.perf` |
+| `profile.kernel` | `ncu -k` regex: the kernels the task is about, for profiling tools | profiling tools, e.g. an experiment's `profile` command |
+| `profile.shape` | shape in `task/shapes.json` to profile when none is named | profiling tools |
 
 ## Benchmark
 
@@ -146,71 +153,80 @@ Every arm (e.g. `base=none`, `ref=<patch>`, `agent=<patch>`) gets its own offlin
 
 `summary.txt` gives, per shape, the median over rounds of each arm's time, the spread across rounds and the speedup over the first arm, then the geometric mean, minimum and maximum speedup for the visible and the hidden shapes. It warns about power or thermal throttling and clocks below their targets.
 
-Warm-ups and timed rounds hold the per-GPU lock (the same one the agents' tools and `evaluation.correctness` use), so `evaluation.perf` can run while agents are working on the same GPU. A build or `bench_task.py` call that exceeds its timeout aborts the evaluation; containers are removed and clocks reset.
+Warm-ups and timed rounds hold the per-GPU lock (the same one the agents' `buildrun` commands and `evaluation.correctness` use), so `evaluation.perf` can run while agents are working on the same GPU. A build or `bench_task.py` call that exceeds its timeout aborts the evaluation; containers are removed and clocks reset.
 
-## Agent experiment
+## Running agents
 
-### Design
+### The sandbox
 
-The agent is [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent), running on the GPU host; the model is queried from the host. The agent's commands run in an offline container **without a GPU**, where it can read, edit and compile the code but not run it. Code reaches the GPU only through the arm's tools, implemented in `agent/gpu_tools.py`. When the agent calls one, the host compiles the agent's tree in its container (`build_cmd`), waits for the GPU lock, and runs a fixed command in a temporary GPU worker container that mounts the agent's workspace and compiled kernels. Only workers for `profile` get access to the GPU performance counters, so an agent cannot obtain feedback its arm does not provide.
+An agent's commands run in an offline CPU container **without a GPU**, started from the task image, where it reads, edits and compiles the code. To run anything on the GPU it prefixes the command with `buildrun`, e.g. `buildrun pytest tests/...`, `buildrun python /task/bench_task.py` or `buildrun ncu ...`:
 
-Because builds run in the agents' own containers, several agents can run at once: they compile in parallel on the CPU cores while their GPU work is queued.
+1. The `buildrun` client (`benchmark/sandbox/bin/buildrun`) builds the agent's tree in the CPU container (`build_cmd`).
+2. It sends the command over a Unix socket to the run's dispatcher (`benchmark/sandbox/dispatcher.py`), a thread of the agent's runner on the host.
+3. The dispatcher waits for the GPU's lock, runs the command in a temporary GPU worker container that mounts the run's work directories (repository, JIT cache, `/scratch`) and `/task`, and returns its output and exit code. Workers have no network and get the GPU performance counters, so profilers work.
 
-### Arms
+Because builds run in the agents' own containers, several agents can run at once: they compile in parallel on the CPU cores while their GPU work is queued. `pytest`, `ncu` and `nsys` in the CPU container are placeholders that point the agent to `buildrun`, since tests there would only skip themselves.
 
-| arm | tools |
-|---|---|
-| `correctness` | `run_tests`: the visible tests, pass/fail and errors, timings removed |
-| `timing` | + `bench`: median GPU time per shape, on the visible shapes or the agent's own |
-| `ncu-select` | + `profile`: Nsight Compute on one kernel launch; the agent picks sections or metrics |
-| `ncu-full` | + `profile`, always with every section |
-| `ncu-summary` | + `profile`, with every section, summarized by the same model before the agent sees it |
+A `Workspace` (`benchmark/sandbox/workspace.py`) sets all of this up for one run, whatever the agent: it fills the work directories from the image, starts the dispatcher with its policy (by default any command), gives the docker options, environment and PATH for the agent's container, and when the run ends writes `final.patch` (the repository's diff, which is what is evaluated) and removes the work directories. `buildrun_text()` is the prompt section that tells an agent how to use `buildrun`.
 
-The agent's prompt is the task's `TASK.md`, the arm's tools and the step budget, inside our templates (`agent/prompt.yaml`).
+The work directories are host directories (by default `<run>/work/`, removed after the run; `--work-root` puts them elsewhere).
+
+### Compiling on a separate machine
+
+Rebuilding a kernel is CPU-bound and takes minutes, while a GPU command takes seconds, so the number of agents one GPU can serve is limited by CPU cores. The agents can therefore run on a separate CPU machine and send only their GPU work to the GPU machine: with `--gpu-host user@host ssh_key`, the dispatcher copies the run's work directories to the GPU machine with rsync before each `buildrun` command (only what changed, keeping modification times, so the GPU side finds the compiled modules up to date), runs the worker there over ssh, and copies the writable directories back (`RemoteHost` in `benchmark/remote.py`). No shared filesystem is needed. The GPU's lock is taken on the GPU machine, where evaluation takes it too, so agents on any number of CPU machines and evaluation on the GPU machine all queue on one lock. `--gpu` names a GPU of the GPU machine, and its compute capability is read there.
+
+Setup:
+
+1. Both machines: Docker with your user in the docker group (as on a single machine), rsync, and passwordless `sudo` (the work directories belong to root, so rsync runs under sudo at both ends).
+2. An ssh key on the CPU machine that logs in to the GPU machine, given as `--gpu-host`'s second value (every ssh gets it explicitly: rsync runs under sudo, so ssh would not find a key in your home directory by itself).
+3. The task image on both machines: build it on the GPU machine (`benchmark.image.build`), then copy it, e.g. `docker save kernel-task/<id>:sm90 | ssh <cpu machine> docker load`.
+4. Run the agents on the CPU machine with `--gpu-host user@host ssh_key` (after `--` for `run_many`), and evaluate on the GPU machine, after copying the run directories there.
+
+### The reference agent
+
+The reference agent is [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent), running on the host in a `Workspace`; the model is queried from the host, and the agent's commands run with `docker exec` in the sandbox's container. Everything about mini-swe-agent (the agent's templates and step limit, the model and its arguments, the command timeout) is in one self-contained config, `agents/mini_swe_agent/config.yaml`; its model and environment templates are copied from mini-swe-agent's own `mini.yaml`, so mini's defaults do not change a run. Override it as mini does, with `-c`: another yaml file or `key=value`, e.g. `-c model.model_name=anthropic/claude-x -c model.model_kwargs.reasoning_effort=medium -c agent.step_limit=50`. The agent's prompt is the task's `TASK.md` and how to run on a GPU, inside those templates. Each run saves its merged config as `config.yaml`.
 
 ### Setup
 
-On the GPU host:
+On the host:
 
 ```bash
-python3 -m venv ~/mswea && ~/mswea/bin/pip install mini-swe-agent==2.4.6 pyyaml mcp  # litellm needs mcp at run time
+python3 -m venv ~/mswea && ~/mswea/bin/pip install -e '.[agent]'
 export OPENAI_API_KEY=...       # e.g. in ~/.bashrc
 ```
 
-The host must restrict GPU performance counters to admins, so that code the agent runs through `run_tests` or `bench` cannot profile itself. `agent.run_agent` checks this (`RmProfilingAdminOnly: 1` in `/proc/driver/nvidia/params`) and refuses to start otherwise (`--no-profiling-check` skips the check, for pilots only). To set it:
-
-```bash
-echo 'options nvidia NVreg_RestrictProfilingToAdminUsers=1' | sudo tee /etc/modprobe.d/nvidia-profiling.conf
-sudo update-initramfs -u
-sudo reboot
-```
+This installs mini-swe-agent 2.4.6 (and `mcp`, which litellm needs at run time) together with this project, editable, so changes to the code take effect without reinstalling.
 
 ### Run agents
 
 ```bash
-~/mswea/bin/python -m agent.run_agents <task_id> <gpu> <runs_per_arm> [out_root] [options] [-- run_agent options]
-~/mswea/bin/python -m agent.run_agents c3f7334d4 0 3 ~/runs --parallel 3 -- --model openai/gpt-6.1-sol --reasoning-effort medium
+~/mswea/bin/python -m agents.mini_swe_agent.run_many <task_id> <gpu> <runs> [out_root] [options] [-- run options]
+~/mswea/bin/python -m agents.mini_swe_agent.run_many c3f7334d4 0 3 ~/runs --parallel 3 -- -c model.model_kwargs.reasoning_effort=medium
 ```
 
-Runs start in alternating arm order (`correctness-1`, `timing-1`, ..., `correctness-2`, ...) so that no arm runs all its attempts first. `--arms` selects arms; `--parallel N` runs N agents at a time, each compiling with cores/N jobs. Options after `--` go to `agent.run_agent`: `--model` (default `openai/gpt-6.1-sol`), `--reasoning-effort`, `--step-limit` (default 150). A run that already has `meta.json` is skipped, so the command can be restarted.
+`--parallel N` runs N agents at a time, each compiling with cores/N jobs; `--label` names the runs (`<label>-<k>`, default `agent`) and groups them in evaluation summaries. Options after `--` go to `agents.mini_swe_agent.run` (one run): `-c` specs for mini-swe-agent's config (see [The reference agent](#the-reference-agent)), `--gpu-timeout` (seconds per command on the GPU; default 1800), `--work-root`, `--keep-work`, and `--gpu-host user@host ssh_key` (see [Compiling on a separate machine](#compiling-on-a-separate-machine)). A run that already has `meta.json` is skipped, so the command can be restarted.
 
-Each run directory `<out_root>/<task>/<arm>-<k>/` holds:
+Each run directory `<out_root>/<task>/<label>-<k>/` holds:
 
 | file | content |
 |---|---|
 | `trajectory.json` | mini-swe-agent's trajectory |
 | `steps/NNN.patch` | the code after step NNN, whenever it changed |
-| `passed/NNN.patch` | the code whenever `run_tests` passed |
-| `final.patch` | the code when the run ended |
-| `scored.patch` | what is evaluated: `final.patch` if the agent submitted, otherwise the last `passed/` snapshot (empty if the tests never passed) |
-| `tools.jsonl` | one line per tool call: compile, GPU-queue and GPU seconds |
-| `meta.json` | model, steps, tokens, cost, wall time, exit status, tool calls, and any mention of profilers or GPU timing APIs |
+| `final.patch` | the code when the run ended: what is evaluated |
+| `buildrun_calls.jsonl` | one line per `buildrun` command: the command, build, GPU-queue and GPU seconds, exit code |
+| `meta.json` | label, model, steps, tokens, cost, wall time, exit status, GPU use (build, sync, queue and GPU seconds), the commit of this code, and any fields the dispatcher's policy adds (`Policy.metadata`) |
+
+Experiments can also start a run from Python with `agents.mini_swe_agent.run.run_agent()`, which takes the config, the dispatcher's policy, the task text and extra commands for the agent's PATH as arguments. An experiment can use it, for example, to restrict what the agent can run on the GPU.
 
 ### Evaluate runs
 
 ```bash
-python3 -m agent.eval_runs <task_id> <runs_dir> <eval_dir> [gpu] [rounds]
-python3 -m agent.eval_runs c3f7334d4 ~/runs/c3f7334d4 ~/evals/c3f7334d4 0 5
+python3 -m benchmark.evaluation.runs <task_id> <runs_dir> <eval_dir> [gpu] [rounds]
+python3 -m benchmark.evaluation.runs c3f7334d4 ~/runs/c3f7334d4 ~/evals/c3f7334d4 0 5
 ```
 
-This evaluates the correctness of every run's `scored.patch` against the baseline, then times the baseline, the reference and every correct run in one `evaluation.perf`, and writes `summary.md` and `runs.csv`: one row per run, then the correct rate, median speedups and fast_1 (correct and faster than the baseline) per arm. Finished evaluations are kept, so it can be restarted; an interrupted one is redone, and the timing is always rerun. A result that could not be compared with the baseline (e.g. one from another device) counts as incorrect. It accepts the clock options of `evaluation.perf`.
+This works for the runs of any agent (each a directory with `final.patch` and a `meta.json` whose `label` groups it). It evaluates the correctness of every run's `final.patch` against the baseline, then times the baseline, the reference and every correct run in one `evaluation.perf`, and writes `summary.md` and `runs.csv`: one row per run, then the correct rate, median speedups and fast_1 (correct and faster than the baseline) per label. Finished evaluations are kept, so it can be restarted; an interrupted one is redone, and the timing is always rerun. A result that could not be compared with the baseline (e.g. one from another device) counts as incorrect. It accepts the clock options of `evaluation.perf`.
+
+### Bring your own agent
+
+Any agent can work on a task: start a container from the task's warmed image (`kernel-task/<id>:sm<arch>`) with the GPU and without network, mount the task's `task/` directory at `/task`, give the agent `TASK.md`, and take `git diff` of `/workspace/flashinfer` when it is done. Score that patch with `benchmark.evaluation.correctness` and `benchmark.evaluation.perf`. To share a GPU between agents and compile without holding it, run the agent in a `Workspace` instead, as `agents/mini_swe_agent/run.py` does: an agent that runs on the host and executes commands in a container needs only the container's options, environment and PATH from it, and an agent that runs inside the container finds `buildrun` there.

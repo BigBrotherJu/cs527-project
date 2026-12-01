@@ -1,15 +1,15 @@
-"""Summarize evaluated agent runs (eval_runs.py): one row per run, then per
-arm.
+"""Summarize evaluated agent runs (runs.py): one row per run, then per
+label (meta.json's "label").
 
-    python3 -m agent.summarize_runs <runs_dir> <eval_dir>
+    python3 -m benchmark.evaluation.summarize_runs <runs_dir> <eval_dir>
 
-Per run: exit status, steps, tokens, wall time, which patch was scored,
-correctness, and speedup over the baseline (geomean over shapes of the median
-over rounds; min over hidden shapes too). Per arm: runs, correct runs, median
-speedups of the correct runs, and fast_1, the fraction of runs that are
-correct and faster than the baseline on the visible shapes. A run whose scored
-patch is empty (tests passed only on unchanged code) is "no change": 1.00x,
-not counted as correct. Prints Markdown; also writes <eval_dir>/runs.csv.
+Per run: exit status, steps, tokens, wall time, correctness of final.patch,
+and speedup over the baseline (geomean over shapes of the median over rounds;
+min over hidden shapes too). Per label: runs, correct runs, median speedups
+of the correct runs, and fast_1, the fraction of runs that are correct and
+faster than the baseline on the visible shapes. A run whose final.patch is
+empty is "no change": 1.00x, not counted as correct. Prints Markdown; also
+writes <eval_dir>/runs.csv.
 """
 
 import csv
@@ -18,6 +18,7 @@ import statistics
 import sys
 from pathlib import Path
 
+from benchmark.evaluation import verdict
 from benchmark.evaluation.summarize_perf import load
 
 
@@ -29,28 +30,6 @@ def speedups(perf, arm, shape_set, devices):
         return None
     return [statistics.median(base[s]) / statistics.median(mine[s])
             for s in base if s in mine]
-
-
-def correctness(eval_dir):
-    status = eval_dir / "status.txt"
-    if not status.exists():
-        return "not evaluated"
-    steps = dict(line.split() for line in status.read_text().splitlines()
-                 if line.strip())
-    failed = [k for k, v in steps.items() if v != "0"]
-    counts_file = eval_dir / "test_counts.json"
-    counts = (json.loads(counts_file.read_text())
-              if counts_file.exists() else {})
-    if "differs_from_base" not in counts:
-        # test_counts.py refused the comparison (e.g. another device) or
-        # did not run: the test outcomes were never checked.
-        return "incorrect: " + ", ".join(failed + ["not compared with base"])
-    differs = sum(len(v) for v in counts["differs_from_base"].values())
-    if failed or differs:
-        reasons = failed + ([f"{differs} tests differ from base"]
-                            if differs else [])
-        return "incorrect: " + ", ".join(reasons)
-    return "correct"
 
 
 def fmt(x, spec=".2f"):
@@ -65,32 +44,31 @@ def main():
     names = sorted(p.parent.name for p in runs_dir.glob("*/meta.json"))
     for name in ["ref"] + names:
         meta = (json.loads((runs_dir / name / "meta.json").read_text())
-                if name != "ref" else {"arm": "(reference)"})
+                if name != "ref" else {"label": "(reference)"})
         vis, hid = (speedups(perf, name, s, devices)
                     for s in ("visible", "hidden"))
-        unchanged = name != "ref" and meta.get("scored_from") and \
-            not (runs_dir / name / "scored.patch").read_text().strip()
+        patch = runs_dir / name / "final.patch"
+        unchanged = name != "ref" and not (patch.exists()
+                                           and patch.read_text().strip())
         if unchanged:
             vis = hid = [1.0]
         tokens = meta.get("tokens", {})
         if name == "ref":
-            verdict = "correct"
+            result = "correct"
         elif unchanged:
-            verdict = "no change"
-        elif meta.get("scored_from"):
-            verdict = correctness(eval_dir / name)
+            result = "no change"
         else:
-            verdict = "no passing tests"
+            result = verdict(eval_dir / name)
         rows.append({
-            "run": name, "arm": meta["arm"], "exit": meta.get("exit_status"),
+            # Runs from before labels have an arm instead.
+            "run": name, "label": meta.get("label") or meta.get("arm"),
+            "exit": meta.get("exit_status"),
             "steps": meta.get("steps"),
             "prompt_tokens": tokens.get("prompt_tokens"),
             "completion_tokens": tokens.get("completion_tokens"),
             "wall_min": (round(meta["wall_seconds"] / 60, 1)
                          if "wall_seconds" in meta else None),
-            "scored": (meta.get("scored_from", "ref.patch")
-                       if name != "ref" else "ref.patch"),
-            "correctness": verdict,
+            "correctness": result,
             "visible_x": statistics.geometric_mean(vis) if vis else None,
             "hidden_x": statistics.geometric_mean(hid) if hid else None,
             "hidden_min_x": min(hid) if hid else None,
@@ -105,28 +83,28 @@ def main():
         w.writerows(rows)
 
     print(f"device: {devices.pop() if devices else 'unknown'}\n")
-    print("| run | arm | exit | steps | tokens in/out | wall min | scored "
+    print("| run | label | exit | steps | tokens in/out | wall min "
           "| correctness | visible x | hidden x | hidden min x |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|")
+    print("|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         tok = (f"{fmt(r['prompt_tokens'], ',')}/"
                f"{fmt(r['completion_tokens'], ',')}")
-        print(f"| {r['run']} | {r['arm']} | {r['exit'] or '-'} | "
+        print(f"| {r['run']} | {r['label']} | {r['exit'] or '-'} | "
               f"{fmt(r['steps'], 'd')} | {tok} | "
-              f"{fmt(r['wall_min'], '.1f')} | {r['scored'] or '-'} | "
+              f"{fmt(r['wall_min'], '.1f')} | "
               f"{r['correctness']} | {fmt(r['visible_x'])} | "
               f"{fmt(r['hidden_x'])} | {fmt(r['hidden_min_x'])} |")
 
-    print("\n| arm | runs | correct | median visible x | median hidden x "
+    print("\n| label | runs | correct | median visible x | median hidden x "
           "| fast_1 |")
     print("|---|---|---|---|---|---|")
-    for arm in dict.fromkeys(r["arm"] for r in rows if r["run"] != "ref"):
-        mine = [r for r in rows if r["arm"] == arm]
+    for label in dict.fromkeys(r["label"] for r in rows if r["run"] != "ref"):
+        mine = [r for r in rows if r["label"] == label]
         ok = [r for r in mine
               if r["correctness"] == "correct" and r["visible_x"] is not None]
         med = lambda k: statistics.median(r[k] for r in ok) if ok else None
         fast = sum(r["visible_x"] > 1 for r in ok) / len(mine)
-        print(f"| {arm} | {len(mine)} | {len(ok)} | "
+        print(f"| {label} | {len(mine)} | {len(ok)} | "
               f"{fmt(med('visible_x'))} | {fmt(med('hidden_x'))} | "
               f"{fast:.2f} |")
 

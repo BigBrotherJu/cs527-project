@@ -1,0 +1,121 @@
+# mini-swe-agent's configuration for the reference agent (run.py): every
+# setting of the agent, its model and its environment. Self-contained: the
+# model's observation and format-error templates and the environment's env
+# are copied from mini-swe-agent 2.4.6's mini.yaml, so the run does not
+# change with mini's own defaults.
+#
+# Override settings as mini does, with more -c specs after this one:
+#   -c agents/mini_swe_agent/config.yaml -c model.model_name=... \
+#       -c model.model_kwargs.reasoning_effort=medium -c agent.step_limit=50
+# run.py fills in what the run decides: the environment's image, cwd,
+# mounts, env and PATH (benchmark.sandbox.Workspace) and the agent's
+# output_path.
+#
+# Placeholders in the templates:
+#   {{task}}        the task's TASK.md, then the section on running
+#                   commands on a GPU (run.py)
+#   {{step_limit}}  agent.step_limit
+#   {{cwd}}         the FlashInfer repository, where every command starts
+
+agent:
+  system_template: |
+    You are a GPU performance engineer working in a FlashInfer checkout. You act
+    only through bash commands, run with a bash tool call.
+
+  instance_template: |
+    {{task}}
+    You have at most {{step_limit}} responses (steps).
+
+
+    ## How to work
+
+    Each command runs in a new bash shell in {{cwd}}; nothing (directory,
+    variables) carries over between commands.
+
+    A loop that works well:
+
+    1. Read the hotspot, how it is dispatched, and the tests that cover it.
+    2. Run the tests and the benchmark on the GPU to see where you start.
+    3. Change the code, and run `buildrun` only when necessary. Every
+       `buildrun` command first rebuilds what changed, and a rebuild of the
+       kernel can take minutes.
+    4. Check correctness and performance again, keep what helps and revert what
+       does not (`git diff`, `git checkout -- FILE`).
+    5. Submit when you are done.
+
+    Things to know:
+
+    - Your code as it is when the run ends is what gets evaluated, whether or
+      not you submit, so keep it correct.
+    - To submit, run `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT` as a command of
+      its own. You cannot continue afterwards.
+
+    ## Responses
+
+    Every response has short reasoning text and at least one bash tool call.
+
+    Useful commands:
+
+    ```bash
+    nl -ba FILE | sed -n '10,40p'                 # view lines with numbers
+    grep -n PATTERN FILE
+    sed -i 's/old/new/' FILE                      # small edits
+    python3 - <<'EOF'                              # larger edits
+    p = "FILE"; s = open(p).read(); s = s.replace("old", "new"); open(p, "w").write(s)
+    EOF
+    ```
+  step_limit: 150
+  cost_limit: 0
+
+environment:
+  timeout: 2700  # seconds per command, buildrun included
+  container_timeout: 24h
+  env:
+    PAGER: cat
+    MANPAGER: cat
+    LESS: -R
+    PIP_PROGRESS_BAR: 'off'
+    TQDM_DISABLE: '1'
+
+model:
+  model_name: openai/gpt-6.2-sol
+  observation_template: |
+    {%- if output.output | length < 10000 -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output": {{ output.output | tojson }}
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- else -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output_head": {{ output.output[:5000] | tojson }},
+      "output_tail": {{ output.output[-5000:] | tojson }},
+      "elided_chars": {{ output.output | length - 10000 }},
+      "warning": "Output too long."
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- endif -%}
+  format_error_template: |
+    {% if finish_reason is defined and (finish_reason == "length" or (finish_reason == "tool_calls" and not has_tool_calls)) -%}
+    Your previous response reached the output token limit (finish_reason={{ finish_reason }}) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.
+    {%- else -%}
+    Tool call error:
+
+    <error>
+    {{error}}
+    </error>
+
+    Here is general guidance on how to submit correct toolcalls:
+
+    Every response needs to use the 'bash' tool at least once to execute commands.
+
+    Call the bash tool with your command as the argument:
+    - Tool: bash
+    - Arguments: {"command": "your_command_here"}
+
+    If you want to end the task, please issue the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`
+    without any other command.
+    {%- endif %}
+  model_kwargs:
+    drop_params: true
