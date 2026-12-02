@@ -149,7 +149,7 @@ This builds `kernel-task/<id>:base` from `ci_image` (no GPU needed), then runs t
 python3 -m benchmark.evaluation.correctness <task_id> <patch|none> <out_dir> [gpu] [--base <base_out_dir>]
 ```
 
-The patch is applied in a fresh, offline container, with any edits to `tests/`, `benchmarks/` and `conftest.py` discarded. The evaluation then builds the patched module (`build_cmd`) and, holding the GPU lock, runs the visible tests, the hidden tests, and `bench_task.py --check` on the visible and the hidden shapes. A step that takes over 30 minutes fails with exit code 124 and ends the evaluation. `<out_dir>` gets a log per step, JUnit XML, the check results, `test_counts.json` and, written last, `status.txt` (one line `<step> <exit code>` per step), which therefore marks a finished evaluation. With `--base`, every test whose outcome differs from the baseline result is listed; a correct patch has none.
+The patch is applied in a fresh, offline container, with any edits to `tests/`, `benchmarks/`, `conftest.py` and `flashinfer/testing/` (the timer `bench_task.py` measures with) discarded. The evaluation then builds the patched module (`build_cmd`) and, holding the GPU lock, runs the visible tests, the hidden tests, and `bench_task.py --check` on the visible and the hidden shapes. A step that takes over 30 minutes fails with exit code 124 and ends the evaluation. `<out_dir>` gets a log per step, JUnit XML, the check results, `test_counts.json` and, written last, `status.txt` (one line `<step> <exit code>` per step), which therefore marks a finished evaluation. With `--base`, every test whose outcome differs from the baseline result is listed; a correct patch has none.
 
 ### Performance
 

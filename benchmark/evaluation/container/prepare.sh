@@ -15,7 +15,8 @@ OUT=$2
 mkdir -p "${OUT}"
 
 # Paths the agent was told not to touch (/task is outside the repo).
-PROTECTED=("tests/*" "benchmarks/*" "conftest.py")
+# flashinfer/testing holds the timer bench_task.py measures with.
+PROTECTED=("tests/*" "benchmarks/*" "conftest.py" "flashinfer/testing/*")
 
 if [ "${PATCH}" != "none" ] && [ -s "${PATCH}" ]; then
   git apply --numstat "${PATCH}" > "${OUT}/patch_files.txt"

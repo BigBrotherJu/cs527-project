@@ -26,8 +26,8 @@ other shapes and dtypes it supports.
 - Keep the results correct: fp32 accumulation into `y`, the same semantics for
   both `finalize` modes, skipped pairs (`lora_id < 0`) and every compiled
   rank / hidden size.
-- Do not modify `tests/`, `benchmarks/` or `/task`; changes there are discarded
-  at evaluation.
+- Do not modify `tests/`, `benchmarks/`, `flashinfer/testing/` or `/task`;
+  changes there are discarded at evaluation.
 - Your solution is evaluated on the same GPU architecture you are given.
   Architecture-specific paths are fine; keep the kernel's existing
   architecture checks working.
