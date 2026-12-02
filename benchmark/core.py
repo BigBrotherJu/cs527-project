@@ -185,6 +185,10 @@ class RemoteHost(Host):
     # Where runs keep their copies of the mounts on the GPU host.
     WORK = f"/var/tmp/{PREFIX}-work"
     LOCKED = "locked"  # printed by the lock holder once it has the lock
+    # ssh connections share one TCP connection per local user and target
+    # (rsync's ssh runs as root, so %u keeps root's apart), kept for a while
+    # after the last use: a buildrun makes about ten.
+    CONTROL_PATH = f"/tmp/{PREFIX}-ssh-%u-%C"
 
     def __init__(self, destination, key):
         self.destination = destination
@@ -192,6 +196,9 @@ class RemoteHost(Host):
             "-o", "BatchMode=yes",
             "-o", "StrictHostKeyChecking=accept-new",
             "-o", f"UserKnownHostsFile={Path.home() / '.ssh/known_hosts'}",
+            "-o", "ControlMaster=auto",
+            "-o", f"ControlPath={self.CONTROL_PATH}",
+            "-o", "ControlPersist=10m",
             "-i", str(Path(key).expanduser().resolve())]
 
     def __str__(self):
