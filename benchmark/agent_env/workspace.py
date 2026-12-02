@@ -40,10 +40,12 @@ BIN_DIR = Path(__file__).resolve().parent / "bin"
 
 CALLS_LOG = "buildrun_calls.jsonl"
 
-# Diff of the working tree against HEAD, untracked files included, built in a
-# scratch index so the agent's own git index is left untouched.
+# Diff of the working tree against commit {base}, untracked files included,
+# built in a scratch index so the agent's own git index is left untouched.
+# Against the image's commit, not HEAD: the agent may commit its work.
 DIFF_CMD = (f"export GIT_INDEX_FILE={Container.TMP}/snapshot.index; "
-            "git read-tree HEAD && git add -A && git diff --cached --binary")
+            "git read-tree {base} && git add -A && "
+            "git diff --cached --binary {base}")
 
 
 def buildrun_text(task):
@@ -146,6 +148,7 @@ class Workspace:
                      for i, b in enumerate(bins)}
         self.bins[Container.AGENT_BIN] = BIN_DIR
         self.dispatcher = None
+        self.base = None  # the image's commit of the repository (_fill)
 
     @property
     def path(self):
@@ -213,8 +216,8 @@ class Workspace:
                     "--entrypoint", "bash",  # the image's prints a banner
                     "-v", f"{repo}:{Container.REPO_DIR}",
                     "-w", Container.REPO_DIR, self.image]
-        out = self.local.docker(*args, "-c", DIFF_CMD, capture_output=True,
-                                text=True, check=False)
+        out = self.local.docker(*args, "-c", DIFF_CMD.format(base=self.base),
+                                capture_output=True, text=True, check=False)
         return out.stdout if out.returncode == 0 else None
 
     def usage(self):
@@ -234,7 +237,7 @@ class Workspace:
     def _fill(self):
         """Copy the image's repository and JIT cache into the work
         directories, as root inside a container, so ownership and modes match
-        the image."""
+        the image, and note the repository's commit (self.base)."""
         args, copies = [], []
         work = [(path, host) for path, (host, readonly)
                 in self.mounts.items() if not readonly]
@@ -243,8 +246,13 @@ class Workspace:
             args += ["-v", f"{host}:/fill/{i}"]
             if path != Container.SCRATCH:
                 copies.append(f"cp -a {path}/. /fill/{i}/")
-        self.local.docker("run", "--rm", "--network", "none", *args,
-                          self.image, "bash", "-c", " && ".join(copies))
+        copies.append(f"git -C {Container.REPO_DIR} rev-parse HEAD")
+        filled = self.local.docker(
+            "run", "--rm", "--network", "none",
+            "--entrypoint", "bash",  # the image's prints a banner
+            *args, self.image, "-c", " && ".join(copies),
+            capture_output=True, text=True)
+        self.base = filled.stdout.strip()
 
     def _close(self):
         """Stop the dispatcher, then remove the work directories (unless
