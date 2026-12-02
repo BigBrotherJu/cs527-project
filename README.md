@@ -8,7 +8,7 @@ It is unrelated to FlashInfer's own [FlashInfer-Bench](https://github.com/flashi
 
 Each task is a performance commit merged into FlashInfer. The agent starts from the commit's parent, is told the hotspot and the bottleneck, and has to make the kernel faster without breaking it; the upstream commit serves as the reference solution.
 
-**Status:** two tasks, both validated on H100 (SM90): `c3f7334d4` (MoE BGMV expand, W-load coalescing) and `7d4d764fe` (MoE BGMV shrink at decode batch sizes; reference speedup about 1.83x on the visible and 2.71x on the hidden shapes, gained only on the decode shapes).
+**Status:** two tasks, both validated on H100 (SM90): `c3f7334d4` (MoE BGMV expand, W-load coalescing) and `7d4d764fe` (MoE BGMV shrink at decode batch sizes; reference speedup about 1.83x on the visible and 2.71x on the hidden shapes, gained only on the decode shapes). Their reference speedups were measured before `evaluation.perf` locked the SM clock at 1590 MHz on H100: the lock was then at the default applications clock (1980 MHz), under which the GPU ran at 1830 MHz. They have not been re-measured.
 
 ## Contents
 
@@ -56,7 +56,7 @@ python3 -m benchmark.evaluation.correctness c3f7334d4 $R local-results/ref 0 --b
 python3 -m benchmark.evaluation.perf c3f7334d4 local-results/perf 0 5 base=none ref=$R
 ```
 
-The reference should be correct with the same test outcomes as the base, and `local-results/perf/summary.txt` should show its speedup (about 1.30x on the visible and 1.68x on the hidden shapes on H100).
+The reference should be correct with the same test outcomes as the base, and `local-results/perf/summary.txt` should show its speedup (about 1.30x on the visible and 1.68x on the hidden shapes on H100, measured with the SM clock at 1830 MHz before the 1590 MHz lock; see Status).
 
 ## Repository layout
 
@@ -158,7 +158,7 @@ The patch is applied in a fresh, offline container, with any edits to `tests/`, 
 python3 -m benchmark.evaluation.perf <task_id> <out_dir> <gpu> <rounds> <name>=<patch|none> ...
 ```
 
-Every arm (e.g. `base=none`, `ref=<patch>`, `agent=<patch>`) gets its own offline container, built once (without the GPU lock) and warmed once untimed. Each round then runs `bench_task.py` on the visible and the hidden shapes for every arm, rotating the arm order. Timing uses CUDA events with a cold L2 cache. During the rounds the SM clock is locked at the GPU's default applications clock (`--sm-clock` to choose another, `--no-lock-clocks` to skip, `--nvsmi` for the command); the memory clock cannot be locked on H100, so it is only checked. Clocks, power and throttling are sampled every 500 ms into `clocks_log.csv`.
+Every arm (e.g. `base=none`, `ref=<patch>`, `agent=<patch>`) gets its own offline container, built once (without the GPU lock) and warmed once untimed. Each round then runs `bench_task.py` on the visible and the hidden shapes for every arm, rotating the arm order. Timing uses CUDA events with a cold L2 cache. During the rounds the SM clock is locked at a clock the GPU holds under sustained load (1590 MHz on H100, `SUSTAINED_SM_CLOCK` in `perf.py`; otherwise the GPU's default applications clock; `--sm-clock` to choose another, `--no-lock-clocks` to skip, `--nvsmi` for the command); the memory clock cannot be locked on H100, so it is only checked. Clocks, power and throttling are sampled every 500 ms into `clocks_log.csv`.
 
 `summary.txt` gives, per shape, the median over rounds of each arm's time, the spread across rounds and the speedup over the first arm, then the geometric mean, minimum and maximum speedup for the visible and the hidden shapes. It warns about power or thermal throttling and clocks below their targets.
 

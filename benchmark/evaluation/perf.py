@@ -9,7 +9,8 @@ for every arm, rotating the arm order. Results:
         <rounds> <name>=<patch|none> ...
 
 The SM clock is locked (-lgc) for the rounds and reset afterwards, by default
-at the GPU's default applications clock. The memory clock cannot be fixed at
+at SUSTAINED_SM_CLOCK for the GPU's model, else at its default applications
+clock. The memory clock cannot be fixed at
 run time on H100 (-lmc is unsupported and exits 0 anyway; -lmcd needs a driver
 reload; -ac changes only the reported applications clock, measured: HBM stays
 at 2619 MHz under load either way), so it is checked against the default
@@ -36,6 +37,14 @@ from benchmark.evaluation import STEP_TIMEOUT, eval_mounts, require_local
 
 BENCH = ["python", Container.BENCH_SCRIPT]
 BENCH_TIMEOUT = 900   # seconds per bench_task.py call (normally < 60)
+
+
+# SM clock (MHz) a GPU model holds under sustained full load. At its default
+# applications clock (1980 MHz) an H100 SXM runs at 1830 MHz and, on long FP8
+# tensor-core kernels, hits its 700 W power cap and drops to 1425 MHz,
+# changing the clock between and within rounds; locked at 1590 MHz it stayed
+# there under the same load (652 W at most, task 93affe19e).
+SUSTAINED_SM_CLOCK = {"NVIDIA H100 80GB HBM3": "1590"}
 
 
 def default_clock(gpu, kind):
@@ -97,7 +106,9 @@ def run(task, gpu, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
             # Lock the SM clock only around the timed rounds: the per-arm
             # builds above are CPU-bound.
             if lock_clocks:
-                sm_clock = sm_clock or default_clock(gpu, "graphics")
+                sm_clock = (sm_clock
+                            or SUSTAINED_SM_CLOCK.get(gpu.query("name"))
+                            or default_clock(gpu, "graphics"))
                 mem_clock = mem_clock or default_clock(gpu, "memory")
                 if not (str(sm_clock).isdigit()
                         and str(mem_clock).isdigit()):
@@ -166,8 +177,9 @@ def run(task, gpu, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
 
 def add_clock_args(ap):
     ap.add_argument("--sm-clock",
-                    help="SM clock (MHz) to lock to "
-                         "(default: the default applications clock)")
+                    help="SM clock (MHz) to lock to (default: "
+                         "SUSTAINED_SM_CLOCK for the GPU model, else the "
+                         "default applications clock)")
     ap.add_argument("--mem-clock",
                     help="expected memory clock (MHz) "
                          "(default: the default applications clock)")
