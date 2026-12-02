@@ -18,6 +18,7 @@ outcome as in the baseline.
 """
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -49,6 +50,12 @@ def main():
     timed = [("base", "none"), ("ref", str(task.ref_patch))]
     for meta in sorted(a.runs_dir.glob("*/meta.json")):
         run = meta.parent
+        error = json.loads(meta.read_text()).get("error")
+        if error:
+            # The run failed (meta.json's error): its patch, if any, is not
+            # the agent's outcome.
+            print(f"== {run.name}: failed ({error}), skipping", flush=True)
+            continue
         patch = run / "final.patch"
         if not patch.exists() or patch.stat().st_size == 0:
             print(f"== {run.name}: no change, skipping", flush=True)

@@ -13,6 +13,7 @@ jobs (task.toml), and cores / max_jobs agents run at a time.
 """
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -53,7 +54,13 @@ def main():
     for k in range(1, a.runs + 1):
         name = f"{a.label}-{k}"
         out = out_dir / name
-        if (out / "meta.json").exists():
+        meta = out / "meta.json"
+        error = (json.loads(meta.read_text()).get("error")
+                 if meta.exists() else None)
+        if error:
+            print(f"== {name}: failed earlier ({error}); delete {out} to "
+                  "rerun it", file=sys.stderr)
+        elif meta.exists():
             print(f"== {name}: done earlier, skipping", flush=True)
         elif out.exists():
             print(f"== {name}: {out} exists without meta.json "
@@ -62,6 +69,7 @@ def main():
             todo.append((name, out))
 
     started = threading.Lock()  # one start at a time, --stagger apart
+    failed = []  # runs that exited non-zero
 
     def run(name, out):
         with started:
@@ -72,12 +80,17 @@ def main():
                      out, "--gpu", a.gpu, "--label", a.label, *passthrough],
                     stdout=log, stderr=subprocess.STDOUT)
             time.sleep(a.stagger)
-        print(f"== {name}: done (exit {p.wait()})", flush=True)
+        returncode = p.wait()
+        print(f"== {name}: done (exit {returncode})", flush=True)
+        if returncode:
+            failed.append(name)
 
     # At most parallel runs at once; result() re-raises a thread's error.
     with ThreadPoolExecutor(max_workers=parallel) as pool:
         for future in [pool.submit(run, *job) for job in todo]:
             future.result()
+    if failed:
+        sys.exit(f"failed: {', '.join(sorted(failed))} (see their logs)")
 
 
 if __name__ == "__main__":

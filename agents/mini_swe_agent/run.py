@@ -123,7 +123,7 @@ def run_agent(task, gpu, out, config, *, label="agent", policy=None,
         yaml.dump(config, Dumper=_BlockDumper, sort_keys=False))
     if task_text is None:
         task_text = ws.task.prompt + buildrun_text(ws.task)
-    env = agent = None
+    env = agent = error = None
     start = time.time()
     try:
         with ws:
@@ -157,14 +157,20 @@ def run_agent(task, gpu, out, config, *, label="agent", policy=None,
                 if env and env.container_id:
                     ws.local.docker("rm", "-f", env.container_id,
                                     capture_output=True, check=False)
+    except BaseException as e:
+        # The run failed (e.g. no image, docker or ssh down, a model API
+        # error): meta.json says so, apart from an agent's own outcome.
+        error = repr(e)
+        raise
     finally:
         meta = record(ws, agent, label, config, time.time() - start,
-                      meta_extra)
+                      meta_extra, error)
     return meta
 
 
-def record(ws, agent, label, config, wall, meta_extra):
-    """Write meta.json for a finished (or failed) run."""
+def record(ws, agent, label, config, wall, meta_extra, error=None):
+    """Write meta.json for a finished run, or a failed one: <error> is then
+    what failed, and the run says nothing about the agent."""
     task, out = ws.task, ws.out
     model = config["model"]
     messages = agent.messages if agent else []
@@ -184,6 +190,7 @@ def record(ws, agent, label, config, wall, meta_extra):
         "steps": agent.n_calls if agent else 0,
         "tokens": token_usage(messages),
         "wall_seconds": round(wall), "exit_status": exit_status,
+        "error": error,
         "snapshots": len(list((out / "steps").glob("*.patch"))),
         **ws.usage(),
         **policy_meta,

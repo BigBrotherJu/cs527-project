@@ -8,10 +8,13 @@ agent's model calls plus what the policy spent), wall time, correctness of
 final.patch, speedup over the baseline (geomean over shapes of the median over
 rounds, and the min) on the visible and hidden shapes, and the number of
 shapes, visible or hidden, slower than the baseline (speedup below SLOWER).
-Per label: runs, correct runs, median speedups of the correct runs, fast_1,
-the fraction of runs that are correct, faster than the baseline on the visible
-shapes and slower on no shape, and the total and median cost of its runs.
-Last, the total cost of all runs. A run whose final.patch is empty is "no
+Per label: runs, failed runs, correct runs, median speedups of the correct
+runs, fast_1, the fraction of runs that are correct, faster than the baseline
+on the visible shapes and slower on no shape, and the total and median cost of
+its runs. Last, the total cost of all runs. A run whose meta.json records an
+error failed (e.g. no image, or a model API error): it says nothing about the
+agent, so it is not evaluated and is left out of runs, correct runs and
+fast_1, though its cost counts. A run whose final.patch is empty is "no
 change": 1.00x, not counted as correct. Prints Markdown; also writes
 <eval_dir>/runs.csv.
 """
@@ -56,13 +59,16 @@ def main():
         vis, hid = (speedups(perf, name, s, devices)
                     for s in ("visible", "hidden"))
         patch = runs_dir / name / "final.patch"
-        unchanged = name != "ref" and not (patch.exists()
-                                           and patch.read_text().strip())
+        failed = meta.get("error")
+        unchanged = (name != "ref" and not failed
+                     and not (patch.exists() and patch.read_text().strip()))
         if unchanged:
             vis = hid = [1.0]
         tokens = meta.get("tokens", {})
         if name == "ref":
             result = "correct"
+        elif failed:
+            result = f"failed: {failed}"
         elif unchanged:
             result = "no change"
         else:
@@ -109,20 +115,24 @@ def main():
               f"{fmt(r['visible_min_x'])} | {fmt(r['hidden_x'])} | "
               f"{fmt(r['hidden_min_x'])} | {fmt(r['slower_shapes'], 'd')} |")
 
-    print("\n| label | runs | correct | median visible x | median hidden x "
-          "| fast_1 | total $ | median $ |")
-    print("|---|---|---|---|---|---|---|---|")
+    print("\n| label | runs | failed | correct | median visible x "
+          "| median hidden x | fast_1 | total $ | median $ |")
+    print("|---|---|---|---|---|---|---|---|---|")
     for label in dict.fromkeys(r["label"] for r in rows if r["run"] != "ref"):
         mine = [r for r in rows if r["label"] == label]
-        ok = [r for r in mine
+        # Failed runs say nothing about the agent: counted apart, and out of
+        # the rates. Their cost was spent all the same.
+        failed = [r for r in mine if r["correctness"].startswith("failed")]
+        counted = [r for r in mine if r not in failed]
+        ok = [r for r in counted
               if r["correctness"] == "correct" and r["visible_x"] is not None]
         med = lambda k: statistics.median(r[k] for r in ok) if ok else None
-        fast = sum(r["visible_x"] > 1 and r["slower_shapes"] == 0
-                   for r in ok) / len(mine)
+        fast = (sum(r["visible_x"] > 1 and r["slower_shapes"] == 0
+                    for r in ok) / len(counted) if counted else None)
         costs = [r["cost"] for r in mine if r["cost"] is not None]
-        print(f"| {label} | {len(mine)} | {len(ok)} | "
+        print(f"| {label} | {len(counted)} | {len(failed)} | {len(ok)} | "
               f"{fmt(med('visible_x'))} | {fmt(med('hidden_x'))} | "
-              f"{fast:.2f} | {fmt(sum(costs) if costs else None)} | "
+              f"{fmt(fast)} | {fmt(sum(costs) if costs else None)} | "
               f"{fmt(statistics.median(costs) if costs else None)} |")
 
     costs = [r["cost"] for r in rows if r["cost"] is not None]
