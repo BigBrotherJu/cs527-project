@@ -28,6 +28,7 @@ An agent runner uses it as
 import json
 import os
 import re
+import shlex
 import subprocess
 from importlib import metadata
 from pathlib import Path
@@ -50,7 +51,10 @@ DIFF_CMD = (f"export GIT_INDEX_FILE={Container.TMP}/snapshot.index; "
 
 def buildrun_text(task):
     """How to run on a GPU, for the agent's prompt."""
-    test = task.config.visible_tests[0]
+    # All of visible_tests, -k selection included: the first file alone may
+    # be thousands of tests (93affe19e's ran into the 30-minute command
+    # limit) or leave the other visible files out.
+    test = shlex.join(task.config.visible_tests)
     bench, shape = Container.BENCH_SCRIPT, task.config.profile.shape
     task_mount, scratch = Container.TASK_MOUNT, Container.SCRATCH
     tmp = Container.TMP
