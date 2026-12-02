@@ -142,11 +142,26 @@ class Dispatcher:
         rec = {"command": command, "build_s": request.get("build_s")}
 
         try:
+            output, returncode = self._serve(request, rec, conn)
+        except Exception as e:  # noqa: BLE001
+            # Whatever fails here (e.g. ssh taking the GPU lock, or a
+            # summarizer's API call), buildrun still gets an answer and the
+            # request is still logged.
+            rec["error"] = repr(e)
+            output, returncode = f"buildrun: {e!r}", 1
+
+        self._log(rec, returncode)
+        self._answer(wfile, output, returncode)
+
+    def _serve(self, request, rec, conn):
+        """Run <request> on the GPU, adding to its log record <rec>; returns
+        (output, returncode) for buildrun."""
+        try:
             job = self.policy.job(request)
             self._check_cwd(job)
         except Refused as e:
-            self._log({**rec, "refused": str(e)}, 2)
-            return self._answer(wfile, f"buildrun: {e}", 2)
+            rec["refused"] = str(e)
+            return f"buildrun: {e}", 2
         # update rec with job
         rec.update(job.log)
 
@@ -158,14 +173,11 @@ class Dispatcher:
         # update rec with times from _run, rounded to 0.1 s
         rec.update({k: round(v, 1) for k, v in times.items()})
 
-        try:
-            output = self.policy.output(job, output, returncode)
-        except Exception as e:  # noqa: BLE001 (e.g. a summarizer API error)
-            rec["error"] = repr(e)
-            output, returncode = f"buildrun: {e!r}", 1
-
-        self._log(rec, returncode)
-        self._answer(wfile, output, returncode)
+        output = self.policy.output(job, output, returncode)
+        if not isinstance(output, str):
+            raise TypeError(f"the policy's output is a "
+                            f"{type(output).__name__}, not text")
+        return output, returncode
 
     def _run(self, job, cancelled, worker_name):
         """Run <job> as container <worker_name> on the GPU; returns (output,
