@@ -17,6 +17,10 @@ from pathlib import Path
 
 from benchmark.core import Container, Gpu, LocalHost, Task
 
+# FlashInfer's AOT module directory, relative to Container.REPO_DIR (see
+# main).
+AOT_DIR = "flashinfer/data/aot"
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -50,9 +54,19 @@ def main():
     # baked into the committed image. FLASHINFER_JIT_DEBUG=0 is required with
     # it: unset, the JIT treats VERBOSE=1 as a debug build (-O0, ~100x slower),
     # whose cache entries a normal run would not reuse.
+    # Before the warm-up, the AOT directory is replaced by an empty file.
+    # Newer upstream tests/attention/conftest.py prebuilds the modules of some
+    # test files and links their .so into it, and a module found there is
+    # loaded as is, never rebuilt: kernel edits (an agent's, or a patch under
+    # evaluation) would be silently ignored. Under a file nothing can be
+    # created, so that staging fails (the conftest catches it and falls back
+    # to the ordinary JIT, which tracks header dependencies) and the modules
+    # stay in the JIT cache only. FLASHINFER_AOT_DIR is flashinfer/data/aot
+    # unless flashinfer-jit-cache is installed, which no CI image has.
     print(f"== warm up on {gpu} -> {warmed_image}", flush=True)
     warm_cmd = ("set -e; "
                 "export FLASHINFER_JIT_VERBOSE=1 FLASHINFER_JIT_DEBUG=0; "
+                f"rm -rf {AOT_DIR}; touch {AOT_DIR}; "
                 f"pytest -q {shlex.join(task.config.visible_tests)}; "
                 f"python {Container.BENCH_SCRIPT}; "
                 "git add -A; git commit -q --amend --no-edit; "

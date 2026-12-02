@@ -142,7 +142,7 @@ Images are per GPU architecture, `kernel-task/<id>:sm<arch>` (`sm90` on H100), b
 python3 -m benchmark.image.build <task_id> [gpu]
 ```
 
-This builds `kernel-task/<id>:base` from `ci_image` (no GPU needed), then runs the visible tests and `bench_task.py` once on the GPU so that the JIT modules are compiled and the cubins downloaded, and commits the result as `kernel-task/<id>:sm<arch>`. It takes about 15 minutes for `c3f7334d4`.
+This builds `kernel-task/<id>:base` from `ci_image` (no GPU needed), then runs the visible tests and `bench_task.py` once on the GPU so that the JIT modules are compiled and the cubins downloaded, and commits the result as `kernel-task/<id>:sm<arch>`. It takes about 15 minutes for `c3f7334d4`. Before the warm-up, FlashInfer's AOT module directory (`flashinfer/data/aot`) is replaced by an empty file: newer upstream `tests/attention/conftest.py` links prebuilt modules into it, and a module found there is loaded as is, so later kernel edits (the agent's, or a patch under evaluation) would be silently ignored.
 
 ### Correctness
 
