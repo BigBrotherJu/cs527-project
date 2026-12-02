@@ -24,6 +24,7 @@ restrict this with a Policy of its own.
 
 import json
 import select
+import shutil
 import socket
 import socketserver
 import subprocess
@@ -103,21 +104,30 @@ class Dispatcher:
         # if that is this host).
         self.mounts = {**mounts, **policy.worker_mounts}
         self.there = gpu.host.place(name, self.mounts)
-        # Socket paths are limited to about 100 characters, so not under the
-        # run's (possibly long) output directory.
-        self.dir = Path(tempfile.mkdtemp(prefix="dispatcher-"))
-        self.socket_path = self.dir / SOCKET_NAME
-        self._count = 0
-        server = self
+        self.dir = None
+        try:
+            # Socket paths are limited to about 100 characters, so not under
+            # the run's (possibly long) output directory.
+            self.dir = Path(tempfile.mkdtemp(prefix="dispatcher-"))
+            self.socket_path = self.dir / SOCKET_NAME
+            self._count = 0
+            server = self
 
-        class Handler(socketserver.StreamRequestHandler):
-            def handle(self):
-                server._handle(self.connection, self.rfile, self.wfile)
+            class Handler(socketserver.StreamRequestHandler):
+                def handle(self):
+                    server._handle(self.connection, self.rfile, self.wfile)
 
-        self._server = socketserver.UnixStreamServer(str(self.socket_path),
-                                                     Handler)
-        self._thread = threading.Thread(target=self._server.serve_forever,
-                                        daemon=True)
+            self._server = socketserver.UnixStreamServer(
+                str(self.socket_path), Handler)
+            self._thread = threading.Thread(
+                target=self._server.serve_forever, daemon=True)
+        except BaseException:
+            # The Workspace has no dispatcher to stop yet: undo place and
+            # mkdtemp here.
+            if self.dir:
+                shutil.rmtree(self.dir, ignore_errors=True)
+            gpu.host.clean(name)
+            raise
 
     def start(self):
         self._thread.start()
