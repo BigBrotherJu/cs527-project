@@ -54,7 +54,9 @@ class Refused(Exception):
 
 
 class Policy:
-    """Turns a request into a Job, and the Job's output into the answer."""
+    """Turns a request into a Job, and the Job's output into the answer.
+    One instance serves one run, so it may keep state across the run's
+    requests (e.g. what it spent) and report it in metadata at the end."""
 
     # Mounts for every GPU worker but not the agent's container (container
     # path -> (host path, read-only)), e.g. tools the agent must not read.
@@ -68,7 +70,9 @@ class Policy:
 
     def metadata(self, out):
         """Fields this policy adds to the run's meta.json, given the run's
-        output directory <out> once the run has ended."""
+        output directory <out> once the run has ended. "policy_cost" is the
+        dollars the policy itself spent (e.g. on model calls), added to the
+        run's cost; "cost" and "agent_cost" are the run's own."""
         return {}
 
 

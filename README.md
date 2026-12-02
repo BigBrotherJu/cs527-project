@@ -223,7 +223,7 @@ Each run directory `<out_root>/<task>/<label>-<k>/` holds:
 | `steps/NNN.patch` | the code after step NNN, whenever it changed |
 | `final.patch` | the code when the run ended: what is evaluated |
 | `buildrun_calls.jsonl` | one line per `buildrun` command: the command, build, GPU-queue and GPU seconds, exit code |
-| `meta.json` | label, model, steps, tokens, cost, wall time, exit status, GPU use (build, sync, queue and GPU seconds), the commit of this code, and any fields the dispatcher's policy adds (`Policy.metadata`) |
+| `meta.json` | label, model, steps, tokens, cost in dollars (`cost`, the sum of `agent_cost`, the model's calls for the agent, and `policy_cost`, what the dispatcher's policy spent itself, e.g. on model calls), wall time, exit status, GPU use (build, sync, queue and GPU seconds), the commit of this code, and any fields the dispatcher's policy adds (`Policy.metadata`) |
 
 Experiments can also start a run from Python with `agents.mini_swe_agent.run.run_agent()`, which takes the config, the dispatcher's policy, the task text and extra commands for the agent's PATH as arguments. An experiment can use it, for example, to restrict what the agent can run on the GPU.
 
@@ -234,7 +234,7 @@ python3 -m benchmark.evaluation.runs <task_id> <runs_dir> <eval_dir> [gpu] [roun
 python3 -m benchmark.evaluation.runs c3f7334d4 ~/runs/c3f7334d4 ~/evals/c3f7334d4 0 5
 ```
 
-This works for the runs of any agent (each a directory with `final.patch` and a `meta.json` whose `label` groups it). It evaluates the correctness of every run's `final.patch` against the baseline, then times the baseline, the reference and every correct run in one `evaluation.perf`, and writes `summary.md` and `runs.csv`: one row per run (with its speedups, their minimum, and the number of shapes slower than the baseline, below `SLOWER` in `summarize_runs.py`), then the correct rate, median speedups and fast_1 (correct, faster than the baseline on the visible shapes, and slower on none) per label. Finished evaluations are kept, so it can be restarted; an interrupted one is redone, and the timing is always rerun. A result that could not be compared with the baseline (e.g. one from another device) counts as incorrect. It accepts the clock options of `evaluation.perf`.
+This works for the runs of any agent (each a directory with `final.patch` and a `meta.json` whose `label` groups it). It evaluates the correctness of every run's `final.patch` against the baseline, then times the baseline, the reference and every correct run in one `evaluation.perf`, and writes `summary.md` and `runs.csv`: one row per run (with its speedups, their minimum, and the number of shapes slower than the baseline, below `SLOWER` in `summarize_runs.py`), then the correct rate, median speedups, fast_1 (correct, faster than the baseline on the visible shapes, and slower on none) and the total and median cost per label, and last the total cost of all runs (each run's `cost` in `meta.json`). Finished evaluations are kept, so it can be restarted; an interrupted one is redone, and the timing is always rerun. A result that could not be compared with the baseline (e.g. one from another device) counts as incorrect. It accepts the clock options of `evaluation.perf`.
 
 ### Bring your own agent
 

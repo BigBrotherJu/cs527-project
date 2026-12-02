@@ -3,14 +3,17 @@ label (meta.json's "label").
 
     python3 -m benchmark.evaluation.summarize_runs <runs_dir> <eval_dir>
 
-Per run: exit status, steps, tokens, wall time, correctness of final.patch,
-speedup over the baseline (geomean over shapes of the median over rounds, and
-the min) on the visible and hidden shapes, and the number of shapes, visible
-or hidden, slower than the baseline (speedup below SLOWER). Per label: runs,
-correct runs, median speedups of the correct runs, and fast_1, the fraction
-of runs that are correct, faster than the baseline on the visible shapes and
-slower on no shape. A run whose final.patch is empty is "no change": 1.00x,
-not counted as correct. Prints Markdown; also writes <eval_dir>/runs.csv.
+Per run: exit status, steps, tokens, cost in dollars (meta.json's cost: the
+agent's model calls plus what the policy spent), wall time, correctness of
+final.patch, speedup over the baseline (geomean over shapes of the median over
+rounds, and the min) on the visible and hidden shapes, and the number of
+shapes, visible or hidden, slower than the baseline (speedup below SLOWER).
+Per label: runs, correct runs, median speedups of the correct runs, fast_1,
+the fraction of runs that are correct, faster than the baseline on the visible
+shapes and slower on no shape, and the total and median cost of its runs.
+Last, the total cost of all runs. A run whose final.patch is empty is "no
+change": 1.00x, not counted as correct. Prints Markdown; also writes
+<eval_dir>/runs.csv.
 """
 
 import csv
@@ -71,6 +74,7 @@ def main():
             "steps": meta.get("steps"),
             "prompt_tokens": tokens.get("prompt_tokens"),
             "completion_tokens": tokens.get("completion_tokens"),
+            "cost": meta.get("cost"),
             "wall_min": (round(meta["wall_seconds"] / 60, 1)
                          if "wall_seconds" in meta else None),
             "correctness": result,
@@ -91,23 +95,23 @@ def main():
         w.writerows(rows)
 
     print(f"device: {devices.pop() if devices else 'unknown'}\n")
-    print("| run | label | exit | steps | tokens in/out | wall min "
+    print("| run | label | exit | steps | tokens in/out | cost $ | wall min "
           "| correctness | visible x | visible min x | hidden x "
           "| hidden min x | slower shapes |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         tok = (f"{fmt(r['prompt_tokens'], ',')}/"
                f"{fmt(r['completion_tokens'], ',')}")
         print(f"| {r['run']} | {r['label']} | {r['exit'] or '-'} | "
-              f"{fmt(r['steps'], 'd')} | {tok} | "
+              f"{fmt(r['steps'], 'd')} | {tok} | {fmt(r['cost'])} | "
               f"{fmt(r['wall_min'], '.1f')} | "
               f"{r['correctness']} | {fmt(r['visible_x'])} | "
               f"{fmt(r['visible_min_x'])} | {fmt(r['hidden_x'])} | "
               f"{fmt(r['hidden_min_x'])} | {fmt(r['slower_shapes'], 'd')} |")
 
     print("\n| label | runs | correct | median visible x | median hidden x "
-          "| fast_1 |")
-    print("|---|---|---|---|---|---|")
+          "| fast_1 | total $ | median $ |")
+    print("|---|---|---|---|---|---|---|---|")
     for label in dict.fromkeys(r["label"] for r in rows if r["run"] != "ref"):
         mine = [r for r in rows if r["label"] == label]
         ok = [r for r in mine
@@ -115,9 +119,14 @@ def main():
         med = lambda k: statistics.median(r[k] for r in ok) if ok else None
         fast = sum(r["visible_x"] > 1 and r["slower_shapes"] == 0
                    for r in ok) / len(mine)
+        costs = [r["cost"] for r in mine if r["cost"] is not None]
         print(f"| {label} | {len(mine)} | {len(ok)} | "
               f"{fmt(med('visible_x'))} | {fmt(med('hidden_x'))} | "
-              f"{fast:.2f} |")
+              f"{fast:.2f} | {fmt(sum(costs) if costs else None)} | "
+              f"{fmt(statistics.median(costs) if costs else None)} |")
+
+    costs = [r["cost"] for r in rows if r["cost"] is not None]
+    print(f"\ntotal cost of the runs: ${sum(costs):.2f}")
 
 
 if __name__ == "__main__":

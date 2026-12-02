@@ -171,6 +171,9 @@ def record(ws, agent, label, config, wall, meta_extra):
     messages = agent.messages if agent else []
     exit_status = (messages[-1].get("extra", {}).get("exit_status")
                    if messages else None)
+    policy_meta = ws.policy.metadata(out)
+    agent_cost = agent.cost if agent else 0
+    policy_cost = policy_meta.get("policy_cost", 0)
     meta = {
         "label": label, "task": task.id, "model": model["model_name"],
         "reasoning_effort":
@@ -180,11 +183,15 @@ def record(ws, agent, label, config, wall, meta_extra):
         "mini_swe_agent": __version__, "code_version": code_version(),
         "step_limit": config["agent"].get("step_limit"),
         "steps": agent.n_calls if agent else 0,
-        "tokens": token_usage(messages), "cost": agent.cost if agent else 0,
+        "tokens": token_usage(messages),
         "wall_seconds": round(wall), "exit_status": exit_status,
         "snapshots": len(list((out / "steps").glob("*.patch"))),
         **ws.usage(),
-        **ws.policy.metadata(out),
+        **policy_meta,
+        # In dollars: the model's calls for the agent, plus what the policy
+        # spent itself (Policy.metadata).
+        "cost": agent_cost + policy_cost, "agent_cost": agent_cost,
+        "policy_cost": policy_cost,
         **(meta_extra or {}),
     }
     (out / "meta.json").write_text(
