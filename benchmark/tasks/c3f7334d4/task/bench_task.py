@@ -1,9 +1,20 @@
 """Time flashinfer.fused_moe.bgmv_moe_expand alone on a fixed set of shapes.
 
-    python /task/bench_task.py                      # /task/shapes.json
-    python /task/bench_task.py --shapes other.json  # other shapes
-    python /task/bench_task.py --check              # + torch reference check
-    python /task/bench_task.py --json out.json      # machine-readable results
+Which shapes:
+
+    python /task/bench_task.py                     # every shape in
+                                                   # /task/shapes.json
+    python /task/bench_task.py --shape NAME        # only shape NAME of
+                                                   # /task/shapes.json
+    python /task/bench_task.py --shapes FILE       # every shape in FILE
+    python /task/bench_task.py --shapes FILE --shape NAME
+                                                   # only shape NAME of FILE
+
+FILE has the format of /task/shapes.json. Any of these also takes:
+
+    --check         compare each shape's result with a torch reference too
+    --json OUT      write the results to OUT as JSON too
+    --repeat-ms N   time each shape for N milliseconds
 
 Only the expand call is timed; its inputs, including the shrink output it
 consumes, are built once per shape. Timing uses CUDA events with a cold L2
@@ -121,6 +132,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--shapes",
                     default=str(Path(__file__).with_name("shapes.json")))
+    ap.add_argument("--shape", help="time only the shape of this name")
     ap.add_argument("--check", action="store_true",
                     help="compare against a torch reference")
     ap.add_argument("--json", help="write results to this file")
@@ -128,12 +140,17 @@ def main():
     a = ap.parse_args()
 
     spec = json.loads(Path(a.shapes).read_text())
+    shapes = [s for s in spec["shapes"] if a.shape in (None, s["name"])]
+    if not shapes:
+        names = [s["name"] for s in spec["shapes"]]
+        raise SystemExit(f"no shape named {a.shape!r} in {a.shapes}; "
+                         f"names: {names}")
     device = torch.cuda.get_device_name()
     print(f"{'shape':<26}{'median us':>12}{'min us':>10}{'iters':>7}"
           + ("  check" if a.check else ""))
 
     results = []
-    for shape in spec["shapes"]:
+    for shape in shapes:
         cfg = {**spec.get("defaults", {}), **shape}
         args, lora_b = make_inputs(cfg)
         row = {"name": cfg["name"]}

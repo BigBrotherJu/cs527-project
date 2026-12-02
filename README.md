@@ -123,7 +123,7 @@ eval/            evaluation only: ref.patch (the upstream diff), test_hidden_*.p
 
 `task/bench_task.py` is the task's micro-benchmark. The image build and evaluation run it too, so every task's script has the same interface:
 
-- `python bench_task.py` times the shapes of `shapes.json` next to it and prints a table; `--shapes FILE` times those of another file (evaluation passes `eval/hidden_shapes.json`). A shapes file is `{"defaults": {...}, "shapes": [{"name": ..., ...}]}`: each shape's fields override the defaults, and `name` identifies the shape in results.
+- `python bench_task.py` times the shapes of `shapes.json` next to it and prints a table; `--shapes FILE` times those of another file (evaluation passes `eval/hidden_shapes.json`), and `--shape NAME` only the shape of that name in the file (profiling tools use it to run a single shape). A shapes file is `{"defaults": {...}, "shapes": [{"name": ..., ...}]}`: each shape's fields override the defaults, and `name` identifies the shape in results.
 - `--check` also compares each shape's result with a reference, and exits non-zero if any differs: this is the shape-level correctness check of `evaluation.correctness`.
 - `--json FILE` writes `{"device": <GPU name>, "results": [{"name": ..., "median_us": ..., ...}]}`. Evaluation reads `device` (results from different devices are never compared) and each result's `name` and `median_us`.
 - `--repeat-ms N` sets how long each shape is timed, in milliseconds; evaluation shortens it for warm-ups and checks.

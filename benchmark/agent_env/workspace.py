@@ -49,7 +49,7 @@ DIFF_CMD = (f"export GIT_INDEX_FILE={Container.TMP}/snapshot.index; "
 def buildrun_text(task):
     """How to run on a GPU, for the agent's prompt."""
     test = task.config.visible_tests[0]
-    bench = Container.BENCH_SCRIPT
+    bench, shape = Container.BENCH_SCRIPT, task.config.profile.shape
     task_mount, scratch = Container.TASK_MOUNT, Container.SCRATCH
     tmp = Container.TMP
     return f"""
@@ -64,7 +64,7 @@ the command with `buildrun`:
     buildrun python {bench} --check   # also check that the results are correct
     buildrun 'python {bench} | tail'  # quote a pipeline
     buildrun ncu -k regex:KERNEL --launch-count 1 python {bench} \\
-        --shapes {scratch}/one_shape.json
+        --shape {shape}
 
 `buildrun` first builds your current tree, then runs the command on a GPU in
 the same directories (the repository, {task_mount} and {scratch}) and prints
