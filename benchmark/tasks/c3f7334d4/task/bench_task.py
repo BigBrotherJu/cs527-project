@@ -12,7 +12,8 @@ Which shapes:
 
 FILE has the format of /task/shapes.json. Any of these also takes:
 
-    --check         compare each shape's result with a torch reference too
+    --check         compare each shape's result with a torch reference too,
+                    before and after the timed calls
     --json OUT      write the results to OUT as JSON too
     --repeat-ms N   time each shape for N milliseconds
 
@@ -155,7 +156,7 @@ def main():
         args, lora_b = make_inputs(cfg)
         row = {"name": cfg["name"]}
         if a.check:
-            row["check"] = check(args, lora_b)
+            before = check(args, lora_b)
 
         # expand accumulates into y, so the timed calls keep adding to the same
         # buffer; the work per call is unchanged.
@@ -164,6 +165,11 @@ def main():
                                   repeat_time_ms=a.repeat_ms)
         row.update(median_us=statistics.median(times_ms) * 1e3,
                    min_us=min(times_ms) * 1e3, iters=len(times_ms))
+        if a.check:
+            # Again after the timed calls, on the same inputs and buffers: a
+            # kernel that skipped work on repeated calls passes only before.
+            after = check(args, lora_b)
+            row["check"] = "ok" if before == after == "ok" else "MISMATCH"
         results.append(row)
         print(f"{row['name']:<26}{row['median_us']:>12.2f}"
               f"{row['min_us']:>10.2f}{row['iters']:>7}"
