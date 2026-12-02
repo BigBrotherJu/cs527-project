@@ -5,7 +5,8 @@ The visible tests stop at 32 tokens and ranks 16/32, so they never reach the
 num_pairs >= 256 regime or rank 8/64. These cover every compiled rank, small
 and large pair counts, fp16, both finalize modes, several slices, pairs whose
 LoRA id is -1, and padded sorted_token_ids entries (== num_tokens), all
-against an fp32 torch reference.
+against an fp32 torch reference. Evaluation runs them only on the task's
+supported_sm (task.toml), so they do not check the GPU themselves.
 """
 
 import pytest
@@ -72,15 +73,6 @@ def _reference(x, lora_b, sorted_token_ids, expert_ids, topk_weights,
         else:
             out[pairs, cols] = contrib
     return out
-
-
-@pytest.fixture(autouse=True)
-def _require_supported_gpu():
-    if not torch.cuda.is_available():
-        pytest.skip("CUDA not available")
-    major, minor = torch.cuda.get_device_capability()
-    if major * 10 + minor not in {90, 100, 103}:
-        pytest.skip("BGMV MoE is validated on SM90/SM100/SM103 only")
 
 
 @pytest.mark.parametrize("rank", [8, 16, 32, 64])

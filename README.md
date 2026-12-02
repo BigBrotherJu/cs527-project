@@ -121,6 +121,13 @@ eval/            evaluation only: ref.patch (the upstream diff), test_hidden_*.p
 | `profile.kernel` | `ncu -k` regex: the kernels the task is about, for profiling tools | profiling tools, e.g. an experiment's `profile` command |
 | `profile.shape` | shape in `task/shapes.json` to profile when none is named | profiling tools |
 
+`task/bench_task.py` is the task's micro-benchmark. The image build and evaluation run it too, so every task's script has the same interface:
+
+- `python bench_task.py` times the shapes of `shapes.json` next to it and prints a table; `--shapes FILE` times those of another file (evaluation passes `eval/hidden_shapes.json`). A shapes file is `{"defaults": {...}, "shapes": [{"name": ..., ...}]}`: each shape's fields override the defaults, and `name` identifies the shape in results.
+- `--check` also compares each shape's result with a reference, and exits non-zero if any differs: this is the shape-level correctness check of `evaluation.correctness`.
+- `--json FILE` writes `{"device": <GPU name>, "results": [{"name": ..., "median_us": ..., ...}]}`. Evaluation reads `device` (results from different devices are never compared) and each result's `name` and `median_us`.
+- `--repeat-ms N` sets how long each shape is timed, in milliseconds; evaluation shortens it for warm-ups and checks.
+
 ## Benchmark
 
 ### Architectures
