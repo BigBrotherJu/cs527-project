@@ -12,11 +12,16 @@ CUDA kernels and their dispatch are in `csrc/bgmv_moe/moe_bgmv_impl.cuh`.
 
 ## Diagnosis from the performance engineer
 
-The expand op is memory-bound: every (token, expert) pair reads a
-`feat_out x feat_in` slice of LoRA-B. The reads of the weight matrix W are
-poorly coalesced: profiling shows many more L2 sectors per global load request
-on W than a fully coalesced access needs, so a large part of each memory
-transaction is wasted. The gap grows with the number of pairs.
+The expand op is memory-bound in principle: every (token, expert) pair reads
+a `feat_out x feat_in` slice of LoRA-B, and the reads of the weight matrix W
+are almost all of its traffic. But it does not reach DRAM bandwidth: on a
+large prefill shape, profiling shows DRAM about a third busy while the SM's
+memory pipelines are at about 80% of peak and `mio_throttle` and
+long-scoreboard waits lead the warp stall reasons. The loads of W are narrow:
+each warp-level global load request covers only about three 32-byte sectors,
+so the kernel issues several times more load instructions and requests than
+the bytes it reads need, and the load/store pipeline, not memory, is the
+limit.
 
 ## What to do
 

@@ -8,7 +8,7 @@ It is unrelated to FlashInfer's own [FlashInfer-Bench](https://github.com/flashi
 
 Each task is a performance commit merged into FlashInfer. The agent starts from the commit's parent, is told the hotspot and the bottleneck, and has to make the kernel faster without breaking it; the upstream commit serves as the reference solution.
 
-**Status:** two tasks, both validated on H100 (SM90): `c3f7334d4` (MoE BGMV expand, W-load coalescing) and `7d4d764fe` (MoE BGMV shrink at decode batch sizes; reference speedup about 1.83x on the visible and 2.71x on the hidden shapes, gained only on the decode shapes). Their reference speedups were measured before `evaluation.perf` locked the SM clock at 1590 MHz on H100: the lock was then at the default applications clock (1980 MHz), under which the GPU ran at 1830 MHz. They have not been re-measured.
+**Status:** two tasks, both validated on H100 (SM90): `c3f7334d4` (MoE BGMV expand, narrow W loads) and `7d4d764fe` (MoE BGMV shrink at decode batch sizes; reference speedup about 1.83x on the visible and 2.71x on the hidden shapes, gained only on the decode shapes). Their reference speedups were measured before `evaluation.perf` locked the SM clock at 1590 MHz on H100: the lock was then at the default applications clock (1980 MHz), under which the GPU ran at 1830 MHz. They have not been re-measured.
 
 ## Contents
 

@@ -1,6 +1,6 @@
 # Fields are described in README.md (Task format).
 
-title = "Coalesced W loads in the MoE BGMV expand kernel"
+title = "Narrow W loads in the MoE BGMV expand kernel"
 upstream_pr = "https://github.com/flashinfer-ai/flashinfer/pull/3542"
 pr_created_at = 2026-06-08T22:27:56Z
 pr_merged_at = 2026-09-29T23:34:15Z
