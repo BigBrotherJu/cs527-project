@@ -8,7 +8,7 @@ It is unrelated to FlashInfer's own [FlashInfer-Bench](https://github.com/flashi
 
 Each task is a performance commit merged into FlashInfer. The agent starts from the commit's parent, is told the hotspot and the bottleneck, and has to make the kernel faster without breaking it; the upstream commit serves as the reference solution.
 
-**Status:** four tasks, all validated on H100 (SM90): `c3f7334d4` (MoE BGMV expand, narrow W loads), `7d4d764fe` (MoE BGMV shrink at decode batch sizes; reference speedup about 1.83x on the visible and 2.71x on the hidden shapes, gained only on the decode shapes), `93affe19e` (softmax / GMMA overlap in the SM90 FP8 warp-specialized fmha_v2 prefill; reference speedup about 1.21x on the visible and 1.14x on the hidden shapes) and `72e5c3ab6` (NVFP4 KV dequantization in the FA2 prefill kernel without a native FP4 conversion; reference speedup about 2.22x on the visible and 2.19x on the hidden shapes). The reference speedups of `c3f7334d4` and `7d4d764fe` were measured before `evaluation.perf` locked the SM clock at 1590 MHz on H100: the lock was then at the default applications clock (1980 MHz), under which the GPU ran at 1830 MHz. They have not been re-measured.
+**Status:** five tasks, all validated on H100 (SM90): `c3f7334d4` (MoE BGMV expand, narrow W loads), `7d4d764fe` (MoE BGMV shrink at decode batch sizes; reference speedup about 1.83x on the visible and 2.71x on the hidden shapes, gained only on the decode shapes), `93affe19e` (softmax / GMMA overlap in the SM90 FP8 warp-specialized fmha_v2 prefill; reference speedup about 1.21x on the visible and 1.14x on the hidden shapes), `72e5c3ab6` (NVFP4 KV dequantization in the FA2 prefill kernel without a native FP4 conversion; reference speedup about 2.22x on the visible and 2.19x on the hidden shapes) and `a4c17d77a` (NVFP4 KV tiles repacked to 16 bits in the same kernel, which starts from `72e5c3ab6`'s solution; reference speedup about 1.97x on the visible and 1.86x on the hidden shapes, gained on prefill only). The reference speedups of `c3f7334d4` and `7d4d764fe` were measured before `evaluation.perf` locked the SM clock at 1590 MHz on H100: the lock was then at the default applications clock (1980 MHz), under which the GPU ran at 1830 MHz. They have not been re-measured.
 
 ## Contents
 
@@ -134,7 +134,7 @@ eval/            evaluation only: ref.patch (the upstream diff), test_hidden_*.p
 
 ### Architectures
 
-Images are per GPU architecture, `kernel-task/<id>:sm<arch>` (`sm90` on H100), because the compiled kernels in an image serve only the architecture they were built on. Build a task once on each architecture you need. Results (baseline, reference and agent alike) hold for one architecture and are never mixed across architectures; the summaries refuse results from different devices. `c3f7334d4` and `7d4d764fe` have been validated on SM90 only; their SM10x path is wired up but untested. `93affe19e` and `72e5c3ab6` support only SM90.
+Images are per GPU architecture, `kernel-task/<id>:sm<arch>` (`sm90` on H100), because the compiled kernels in an image serve only the architecture they were built on. Build a task once on each architecture you need. Results (baseline, reference and agent alike) hold for one architecture and are never mixed across architectures; the summaries refuse results from different devices. `c3f7334d4` and `7d4d764fe` have been validated on SM90 only; their SM10x path is wired up but untested. `93affe19e`, `72e5c3ab6` and `a4c17d77a` support only SM90.
 
 ### Build a task image
 

@@ -1,0 +1,52 @@
+# Fields are described in README.md (Task format).
+
+title = "NVFP4 KV attention in the FA2 prefill kernel on Hopper (instruction issue)"
+upstream_pr = "https://github.com/flashinfer-ai/flashinfer/pull/4769"
+pr_created_at = 2026-08-27T04:14:14Z
+pr_merged_at = 2026-09-07T08:23:21Z
+
+ref_commit = "a4c17d77a15fbff1ef7b34a4ad2b5faaa5bdd6dc"
+
+# flashinfer/flashinfer-ci-cu129:20260822-9a0e83b, linux/amd64 digest (the
+# same tag as task 72e5c3ab6, whose change this commit's parent contains).
+ci_image = """\
+  docker.io/flashinfer/flashinfer-ci-cu129@sha256:\
+  b0181ed5707140c87a06834ca07676f20e1c212c2c63e58712a8cf6dfdf312c6"""
+
+# The change applies to GPUs without a native E2M1 (FP4) conversion, i.e.
+# below SM100; from SM100 the reference solution compiles to the unchanged
+# path. Of the GPUs the experiment uses, that is H100.
+supported_sm = [90]
+
+# The NVFP4-KV tests of the upstream files with an fp16 query and head_dim
+# 128: 16 paged and 8 ragged batch prefill cases, 72 tensor-core decode cases
+# and 4 single prefill cases. The batch ones share one FA2 module with the
+# benchmark; single prefill builds one more small module. Their references
+# also build the fp16 head_dim-128 single prefill and single decode modules.
+visible_tests = [
+  "tests/attention/test_batch_prefill_kernels.py",
+  "tests/attention/test_batch_decode_kernels.py",
+  "tests/attention/test_single_prefill.py",
+  "-k",
+  "nvfp4 and (q_dtype0-128 or q_dtype0-False)",
+]
+
+hidden_test_dir = "tests/attention"
+
+# The FA2 batch prefill module that both wrappers use for an fp16 query and
+# an NVFP4 (uint8) paged KV cache at head_dim 128.
+build_cmd = """\
+  python -c 'import torch; \
+  from flashinfer.jit.attention.modules import gen_batch_prefill_module; \
+  gen_batch_prefill_module("fa2", torch.float16, torch.uint8, \
+  torch.float16, torch.int32, 128, 128, 0, False, False, False\
+  ).build_and_load()'"""
+
+# The module's four paged and four ragged kernel files (one per mask mode)
+# take long to compile; the planner and the Python binding are quick.
+max_jobs = 8
+
+[profile]
+kernel = "BatchPrefill"
+# A causal prefill; the PR measured this shape on sm_80.
+shape = "prefill-b1-s4096"

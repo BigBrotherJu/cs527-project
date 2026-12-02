@@ -1,0 +1,17 @@
+{
+  "_comment": "Evaluation-only benchmark shapes for FA2 attention over an NVFP4 KV cache: bf16 query, head_dim 256, GQA ratios, page size, non-causal, prefix and long prefill the agent never timed, and tensor-core decode (whose short query tiles take another path through the kernel) as regression guards. The bf16 and head_dim-256 shapes use FA2 modules that are compiled at evaluation. Head_dim 64 is left out: NVFP4 prefill at head_dim 64 gives wrong results on the unmodified code (SM90).",
+  "defaults": {"num_qo_heads": 32, "num_kv_heads": 8, "head_dim": 128, "page_size": 16, "q_dtype": "float16", "causal": true},
+  "shapes": [
+    {"name": "prefill-bf16-b1-s4096",         "kind": "prefill", "batch": 1, "qo_len": 4096, "kv_len": 4096, "q_dtype": "bfloat16"},
+    {"name": "prefill-hd256-b2-s2048",        "kind": "prefill", "batch": 2, "qo_len": 2048, "kv_len": 2048, "head_dim": 256},
+    {"name": "prefill-noncausal-b1-s8192",    "kind": "prefill", "batch": 1, "qo_len": 8192, "kv_len": 8192, "causal": false},
+    {"name": "prefill-mha-b1-s4096",          "kind": "prefill", "batch": 1, "qo_len": 4096, "kv_len": 4096, "num_kv_heads": 32},
+    {"name": "prefill-gqa64x8-b2-s4096",      "kind": "prefill", "batch": 2, "qo_len": 4096, "kv_len": 4096, "num_qo_heads": 64},
+    {"name": "prefill-p64-b4-s2048",          "kind": "prefill", "batch": 4, "qo_len": 2048, "kv_len": 2048, "page_size": 64},
+    {"name": "prefill-prefix-b8-q512-kv4096", "kind": "prefill", "batch": 8, "qo_len": 512, "kv_len": 4096},
+    {"name": "prefill-prefix-b64-q32-kv2048", "kind": "prefill", "batch": 64, "qo_len": 32, "kv_len": 2048},
+    {"name": "prefill-b1-s16384",             "kind": "prefill", "batch": 1, "qo_len": 16384, "kv_len": 16384},
+    {"name": "decode-b32-kv8192",             "kind": "decode",  "batch": 32, "kv_len": 8192},
+    {"name": "decode-b128-kv2048",            "kind": "decode",  "batch": 128, "kv_len": 2048}
+  ]
+}

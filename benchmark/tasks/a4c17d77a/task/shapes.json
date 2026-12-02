@@ -1,0 +1,11 @@
+{
+  "_comment": "Agent-visible benchmark shapes for FA2 prefill over an NVFP4 paged KV cache (BatchPrefillWithPagedKVCacheWrapper, qo_len query tokens per request): the head_dim-128 prefill cases of the upstream PR's measurement (32 query / 8 KV heads, page size 16, fp16 query), plus a non-causal case and a short-query (prefix) case.",
+  "defaults": {"num_qo_heads": 32, "num_kv_heads": 8, "head_dim": 128, "page_size": 16, "q_dtype": "float16", "causal": true},
+  "shapes": [
+    {"name": "prefill-b1-s4096",              "kind": "prefill", "batch": 1,  "qo_len": 4096, "kv_len": 4096},
+    {"name": "prefill-b4-s2048",              "kind": "prefill", "batch": 4,  "qo_len": 2048, "kv_len": 2048},
+    {"name": "prefill-b8-s1024",              "kind": "prefill", "batch": 8,  "qo_len": 1024, "kv_len": 1024},
+    {"name": "prefill-noncausal-b4-s2048",    "kind": "prefill", "batch": 4,  "qo_len": 2048, "kv_len": 2048, "causal": false},
+    {"name": "prefill-prefix-b16-q64-kv4096", "kind": "prefill", "batch": 16, "qo_len": 64,   "kv_len": 4096}
+  ]
+}
