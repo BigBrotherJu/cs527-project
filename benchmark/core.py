@@ -168,9 +168,8 @@ class RemoteHost(Host):
     each of the run's mounts, once; before each job, push copies the mounts
     there with rsync (only what changed, keeping modification times, so
     ninja here finds the JIT modules up to date), the worker runs here with
-    docker, and pull copies the writable mounts back. The agent waits for
-    its buildrun command meanwhile, so the two copies never change at the
-    same time.
+    docker, and pull copies the writable mounts back, keeping the files
+    changed on the CPU host since the push (see pull).
 
     A GPU's lock lives here, where evaluation takes it too: an ssh session
     holds it with flock for each job, so agents on any number of CPU hosts
@@ -243,17 +242,28 @@ class RemoteHost(Host):
         return there
 
     def push(self, run, mounts):
-        """Raises CalledProcessError, with rsync's message as stderr."""
+        """Raises CalledProcessError, with rsync's message as stderr. The
+        copy on this host becomes exactly the CPU host's (--delete)."""
         for here, _ in mounts.values():
             remote = self._path(run, here)
-            self._rsync(f"{here}/", f"{self.destination}:{remote}/")
+            self._rsync(f"{here}/", f"{self.destination}:{remote}/",
+                        "--delete")
 
     def pull(self, run, mounts):
-        """Raises CalledProcessError, with rsync's message as stderr."""
+        """Raises CalledProcessError, with rsync's message as stderr.
+
+        Normally the agent waits for its buildrun command, so its tree does
+        not change during the job. It can, though: after mini's command
+        timeout the job may still run, and an agent may run buildrun in the
+        background. So a file changed on the CPU host since the push is kept
+        (--update: the newer file wins) rather than overwritten with the
+        job's copy. The price: no --delete, so a file the job deleted stays
+        on the CPU host, and one the agent deleted meanwhile comes back."""
         for here, readonly in mounts.values():
             if not readonly:
                 remote = self._path(run, here)
-                self._rsync(f"{self.destination}:{remote}/", f"{here}/")
+                self._rsync(f"{self.destination}:{remote}/", f"{here}/",
+                            "--update")
 
     def clean(self, run):
         self.run([*self.SUDO, "rm", "-rf", self._dir(run)],
@@ -269,16 +279,15 @@ class RemoteHost(Host):
         digest = hashlib.sha1(str(here).encode()).hexdigest()[:12]
         return f"{self._dir(run)}/{digest}"
 
-    def _rsync(self, source, target):
+    def _rsync(self, source, target, *options):
         local_sudo = ([] if os.geteuid() == 0
                       else [*self.SUDO, "--preserve-env=SSH_AUTH_SOCK"])
         subprocess.run(
-            [*local_sudo, "rsync", "-a", "--numeric-ids", "--delete",
+            [*local_sudo, "rsync", "-a", "--numeric-ids", *options,
              "-e", shlex.join(["ssh", *self.options]),
              "--rsync-path", shlex.join([*self.SUDO, "rsync"]),
              source, target],
             check=True, capture_output=True, text=True)
-
 
 
 class Gpu:
