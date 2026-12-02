@@ -4,12 +4,13 @@ label (meta.json's "label").
     python3 -m benchmark.evaluation.summarize_runs <runs_dir> <eval_dir>
 
 Per run: exit status, steps, tokens, wall time, correctness of final.patch,
-and speedup over the baseline (geomean over shapes of the median over rounds;
-min over hidden shapes too). Per label: runs, correct runs, median speedups
-of the correct runs, and fast_1, the fraction of runs that are correct and
-faster than the baseline on the visible shapes. A run whose final.patch is
-empty is "no change": 1.00x, not counted as correct. Prints Markdown; also
-writes <eval_dir>/runs.csv.
+speedup over the baseline (geomean over shapes of the median over rounds, and
+the min) on the visible and hidden shapes, and the number of shapes, visible
+or hidden, slower than the baseline (speedup below SLOWER). Per label: runs,
+correct runs, median speedups of the correct runs, and fast_1, the fraction
+of runs that are correct, faster than the baseline on the visible shapes and
+slower on no shape. A run whose final.patch is empty is "no change": 1.00x,
+not counted as correct. Prints Markdown; also writes <eval_dir>/runs.csv.
 """
 
 import csv
@@ -20,6 +21,10 @@ from pathlib import Path
 
 from benchmark.evaluation import verdict
 from benchmark.evaluation.summarize_perf import load
+
+# A shape is slower than the baseline below this speedup; the margin is above
+# the noise of the medians over rounds.
+SLOWER = 0.95
 
 
 def speedups(perf, arm, shape_set, devices):
@@ -70,8 +75,11 @@ def main():
                          if "wall_seconds" in meta else None),
             "correctness": result,
             "visible_x": statistics.geometric_mean(vis) if vis else None,
+            "visible_min_x": min(vis) if vis else None,
             "hidden_x": statistics.geometric_mean(hid) if hid else None,
             "hidden_min_x": min(hid) if hid else None,
+            "slower_shapes": (sum(x < SLOWER for x in (vis or []) + (hid or []))
+                              if vis or hid else None),
         })
     if len(devices) > 1:
         sys.exit("perf results come from more than one device: "
@@ -84,8 +92,9 @@ def main():
 
     print(f"device: {devices.pop() if devices else 'unknown'}\n")
     print("| run | label | exit | steps | tokens in/out | wall min "
-          "| correctness | visible x | hidden x | hidden min x |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
+          "| correctness | visible x | visible min x | hidden x "
+          "| hidden min x | slower shapes |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         tok = (f"{fmt(r['prompt_tokens'], ',')}/"
                f"{fmt(r['completion_tokens'], ',')}")
@@ -93,7 +102,8 @@ def main():
               f"{fmt(r['steps'], 'd')} | {tok} | "
               f"{fmt(r['wall_min'], '.1f')} | "
               f"{r['correctness']} | {fmt(r['visible_x'])} | "
-              f"{fmt(r['hidden_x'])} | {fmt(r['hidden_min_x'])} |")
+              f"{fmt(r['visible_min_x'])} | {fmt(r['hidden_x'])} | "
+              f"{fmt(r['hidden_min_x'])} | {fmt(r['slower_shapes'], 'd')} |")
 
     print("\n| label | runs | correct | median visible x | median hidden x "
           "| fast_1 |")
@@ -103,7 +113,8 @@ def main():
         ok = [r for r in mine
               if r["correctness"] == "correct" and r["visible_x"] is not None]
         med = lambda k: statistics.median(r[k] for r in ok) if ok else None
-        fast = sum(r["visible_x"] > 1 for r in ok) / len(mine)
+        fast = sum(r["visible_x"] > 1 and r["slower_shapes"] == 0
+                   for r in ok) / len(mine)
         print(f"| {label} | {len(mine)} | {len(ok)} | "
               f"{fmt(med('visible_x'))} | {fmt(med('hidden_x'))} | "
               f"{fast:.2f} |")
