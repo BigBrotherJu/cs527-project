@@ -1,0 +1,18 @@
+{
+  "_comment": "Evaluation-only benchmark shapes for trtllm_fmha_v2_prefill (FP8 Q and paged KV, bf16 output): head sizes, GQA ratios, page sizes, batch sizes, sequence lengths and mask modes the agent never timed. Non-causal, sliding-window and chunked masks are the corners where a change to the causal tile schedule or the softmax can regress.",
+  "defaults": {"batch": 1, "num_qo_heads": 32, "num_kv_heads": 8, "head_dim": 128, "page_size": 64, "mask": "causal", "window_left": -1, "chunk": 0},
+  "shapes": [
+    {"name": "hd64-s16384",       "seq": 16384, "head_dim": 64},
+    {"name": "hd256-s16384",      "seq": 16384, "head_dim": 256},
+    {"name": "mha32-s16384",      "seq": 16384, "num_kv_heads": 32},
+    {"name": "gqa64x8-s16384",    "seq": 16384, "num_qo_heads": 64},
+    {"name": "p32-s16384",        "seq": 16384, "page_size": 32},
+    {"name": "p128-s16384",       "seq": 16384, "page_size": 128},
+    {"name": "noncausal-s16384",  "seq": 16384, "mask": "padding"},
+    {"name": "swa1023-s32768",    "seq": 32768, "mask": "sliding_window", "window_left": 1023},
+    {"name": "chunk4096-s16384",  "seq": 16384, "mask": "chunked", "chunk": 4096},
+    {"name": "b2-s32768",         "seq": 32768, "batch": 2},
+    {"name": "b8-s4096",          "seq": 4096, "batch": 8},
+    {"name": "b64-s1024",         "seq": 1024, "batch": 64}
+  ]
+}

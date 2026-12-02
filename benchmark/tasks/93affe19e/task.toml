@@ -1,0 +1,55 @@
+# Fields are described in README.md (Task format).
+
+title = "Softmax/GMMA overlap in the SM90 FP8 warp-specialized prefill"
+upstream_pr = "https://github.com/flashinfer-ai/flashinfer/pull/3760"
+pr_created_at = 2026-06-29T11:48:55Z
+pr_merged_at = 2026-07-10T18:00:32Z
+
+ref_commit = "93affe19ec720e96a946ff7c2d451b6c0fb8950b"
+
+# flashinfer/flashinfer-ci-cu129:20260408-4cce866, linux/amd64 digest.
+ci_image = """\
+  docker.io/flashinfer/flashinfer-ci-cu129@sha256:\
+  38a7ba9e954037bc025361b66119454e4b5e711ae96d9962ecf23334ed1628e1"""
+
+# The kernels are Hopper warp-specialized (HGMMA/QGMMA, TMA); the FP8 paths
+# of the upstream tests skip on every other architecture.
+supported_sm = [90]
+
+# Only the FP8 -> bf16, Q_PAGED_KV_HND cases of the upstream test file (96 of
+# test_trtllm_fmha_v2_prefill, 16 of its skip-softmax test), so that every
+# visible test, the benchmark and the hidden tests use one JIT module. In this
+# file's test ids, dtype3-o_dtype3 and dtype2-o_dtype2 are (e4m3, bf16).
+visible_tests = [
+  "tests/attention/test_fmha_v2_prefill.py",
+  "-k",
+  """\
+  Q_PAGED_KV_HND and ((test_trtllm_fmha_v2_prefill and dtype3-o_dtype3) \
+  or (skip_softmax and dtype2-o_dtype2))""",
+]
+
+hidden_test_dir = "tests/attention"
+
+# The OperandMajorMode lines are the patch of tests/conftest.py (see
+# task/bench_task.py): this image's nvidia-cutlass-dsl is older than the
+# repository needs, and importing flashinfer fails without it.
+build_cmd = """\
+  python -c 'import torch; import cutlass.cute as cute; \
+  from cutlass.cute.nvgpu.tcgen05 import OperandMajorMode; \
+  cute.nvgpu.OperandMajorMode = OperandMajorMode; \
+  from flashinfer.jit.attention.modules import gen_fmha_v2_module; \
+  gen_fmha_v2_module("Q_PAGED_KV_HND", torch.float8_e4m3fn, \
+  torch.bfloat16).build_and_load()'"""
+
+# The module has 132 kernel instantiations (11 head sizes x softcapping /
+# alibi / softmax-stats / skip-softmax variants), and the headers the task
+# is about are included by all of them, so ninja could keep 132 jobs busy.
+# Capped at the 16 cores of the H100 host: more nvcc processes than cores
+# only add memory.
+max_jobs = 16
+
+[profile]
+kernel = "fmha_v2"
+# A long causal prefill, on which the kernel is bound by the compute
+# warpgroups rather than by launch overhead or the tail.
+shape = "b1-s16384"

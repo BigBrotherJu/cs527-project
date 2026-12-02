@@ -1,0 +1,10 @@
+{
+  "_comment": "Agent-visible benchmark shapes for trtllm_fmha_v2_prefill with FP8 (e4m3) Q and paged KV (Q_PAGED_KV_HND), bf16 output: the setup of the upstream PR's measurement (head_dim 128, 32 query / 8 KV heads, page size 64, causal) at its sequence lengths. Every sequence in a batch has seq tokens of query and of KV.",
+  "defaults": {"batch": 1, "num_qo_heads": 32, "num_kv_heads": 8, "head_dim": 128, "page_size": 64, "mask": "causal", "window_left": -1, "chunk": 0},
+  "shapes": [
+    {"name": "b1-s4096",   "seq": 4096},
+    {"name": "b1-s16384",  "seq": 16384},
+    {"name": "b1-s65536",  "seq": 65536},
+    {"name": "b1-s131072", "seq": 131072}
+  ]
+}
