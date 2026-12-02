@@ -1,0 +1,12 @@
+{
+  "_comment": "Agent-visible benchmark shapes for FA2 attention over an NVFP4 KV cache: the cases of the upstream PR's measurement (head_dim 128, 32 query / 8 KV heads, page size 16, fp16 query), same sizes. kind prefill runs BatchPrefillWithPagedKVCacheWrapper (qo_len query tokens per request), kind decode runs BatchDecodeWithPagedKVCacheWrapper with tensor cores (one query token per request).",
+  "defaults": {"num_qo_heads": 32, "num_kv_heads": 8, "head_dim": 128, "page_size": 16, "q_dtype": "float16", "causal": true},
+  "shapes": [
+    {"name": "prefill-b1-s4096",    "kind": "prefill", "batch": 1,  "qo_len": 4096, "kv_len": 4096},
+    {"name": "prefill-b4-s2048",    "kind": "prefill", "batch": 4,  "qo_len": 2048, "kv_len": 2048},
+    {"name": "prefill-b8-s1024",    "kind": "prefill", "batch": 8,  "qo_len": 1024, "kv_len": 1024},
+    {"name": "decode-b8-kv8192",    "kind": "decode",  "batch": 8,  "kv_len": 8192},
+    {"name": "decode-b32-kv8192",   "kind": "decode",  "batch": 32, "kv_len": 8192},
+    {"name": "decode-b64-kv8192-h40", "kind": "decode", "batch": 64, "kv_len": 8192, "num_qo_heads": 40}
+  ]
+}

@@ -1,0 +1,50 @@
+# Fields are described in README.md (Task format).
+
+title = "NVFP4 KV dequantization in the FA2 prefill kernel without native FP4"
+upstream_pr = "https://github.com/flashinfer-ai/flashinfer/pull/4746"
+pr_created_at = 2026-08-26T14:25:01Z
+pr_merged_at = 2026-09-01T04:05:36Z
+
+ref_commit = "72e5c3ab632247eab680dd953a6debf72e141c2e"
+
+# flashinfer/flashinfer-ci-cu129:20260822-9a0e83b, linux/amd64 digest.
+ci_image = """\
+  docker.io/flashinfer/flashinfer-ci-cu129@sha256:\
+  b0181ed5707140c87a06834ca07676f20e1c212c2c63e58712a8cf6dfdf312c6"""
+
+# The change targets GPUs without a native E2M1 (FP4) conversion, i.e. below
+# SM100. Of the GPUs the experiment uses, that is H100. Only its FP4-nibble
+# part applies there: the scale-byte part is gated on the lack of a hardware
+# FP8 conversion, which SM90 has, so the reference solution is half the PR.
+supported_sm = [90]
+
+# The NVFP4-KV tests of the upstream files with an fp16 query and head_dim
+# 128 (16 paged and 8 ragged prefill cases, 72 tensor-core decode cases), so
+# that they and the benchmark share one FA2 module. Their references also
+# build the fp16 head_dim-128 single prefill and single decode modules.
+visible_tests = [
+  "tests/attention/test_batch_prefill_kernels.py",
+  "tests/attention/test_batch_decode_kernels.py",
+  "-k",
+  "nvfp4 and (q_dtype0-128 or q_dtype0-False)",
+]
+
+hidden_test_dir = "tests/attention"
+
+# The FA2 batch prefill module that both wrappers use for an fp16 query and
+# an NVFP4 (uint8) paged KV cache at head_dim 128.
+build_cmd = """\
+  python -c 'import torch; \
+  from flashinfer.jit.attention.modules import gen_batch_prefill_module; \
+  gen_batch_prefill_module("fa2", torch.float16, torch.uint8, \
+  torch.float16, torch.int32, 128, 128, 0, False, False, False\
+  ).build_and_load()'"""
+
+# The module's four paged and four ragged kernel files (one per mask mode)
+# take long to compile; the planner and the Python binding are quick.
+max_jobs = 8
+
+[profile]
+kernel = "BatchPrefill"
+# A causal prefill; the PR measured this shape on sm_80.
+shape = "prefill-b1-s4096"
