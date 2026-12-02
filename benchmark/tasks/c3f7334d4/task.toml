@@ -30,6 +30,10 @@ build_cmd = """\
   python -c 'from flashinfer.jit.bgmv_moe import gen_bgmv_moe_module; \
   gen_bgmv_moe_module().build_and_load()'"""
 
+# The module's six kernel instantiations take long to compile; the seventh
+# unit, the Python binding, is quick.
+max_jobs = 6
+
 [profile]
 kernel = "expand"
 # A large visible shape, on which the kernel is limited by memory bandwidth

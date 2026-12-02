@@ -1,23 +1,27 @@
-"""Run <runs> agent attempts at a task on one GPU, --parallel at a time.
+"""Run <runs> agent attempts at a task on one GPU.
 
     python3 -m agents.mini_swe_agent.run_many <task_id> <gpu_index> <runs>
         [out_root] [options] [-- run.py options]
     e.g. ~/mswea/bin/python -m agents.mini_swe_agent.run_many c3f7334d4 0 3
-        ~/runs
-        --parallel 3 -- -c model.model_kwargs.reasoning_effort=medium
+        ~/runs -- -c model.model_kwargs.reasoning_effort=medium
 
 Runs land in <out_root>/<task_id>/<label>-<k> (log: <label>-<k>.log beside
 it); a run that already has meta.json is skipped, so the script can be
 restarted. Agents share the GPU through their dispatchers' per-GPU lock, so
-their GPU work never overlaps; each builds with MAX_JOBS = cores / --parallel.
+their GPU work never overlaps. Each builds with the task's max_jobs compile
+jobs (task.toml), and cores / max_jobs agents run at a time.
 """
 
 import argparse
 import os
 import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from benchmark.core import Task
 
 
 def main():
@@ -33,7 +37,6 @@ def main():
     ap.add_argument("--label", default="agent",
                     help="names the runs (<label>-<k>) and groups them in "
                          "evaluation summaries")
-    ap.add_argument("--parallel", type=int, default=1, help="agents at a time")
     ap.add_argument("--stagger", type=float, default=10,
                     help="seconds between starts")
     ap.add_argument("--python", default=sys.executable,
@@ -41,40 +44,40 @@ def main():
     a = ap.parse_args(argv)
     out_dir = a.out_root.resolve() / a.task_id
     out_dir.mkdir(parents=True, exist_ok=True)
-    max_jobs = max(2, os.cpu_count() // a.parallel)
+    max_jobs = Task(a.task_id).config.max_jobs
+    parallel = max(1, os.cpu_count() // max_jobs)
+    print(f"== {os.cpu_count()} cores / {max_jobs} jobs -> {parallel} "
+          "agents at a time", flush=True)
 
-    running = {}  # name -> process
-
-    def reap(until_below):
-        while True:
-            for name, p in list(running.items()):
-                if p.poll() is not None:
-                    print(f"== {name}: done (exit {p.returncode})", flush=True)
-                    del running[name]
-            if len(running) < until_below:
-                return
-            time.sleep(2)
-
+    todo = []
     for k in range(1, a.runs + 1):
         name = f"{a.label}-{k}"
         out = out_dir / name
         if (out / "meta.json").exists():
             print(f"== {name}: done earlier, skipping", flush=True)
-            continue
-        if out.exists():
+        elif out.exists():
             print(f"== {name}: {out} exists without meta.json "
                   "(crashed?), skipping", file=sys.stderr)
-            continue
-        reap(a.parallel)
-        print(f"== {name}: start -> {out}", flush=True)
-        with open(out_dir / f"{name}.log", "w") as log:
-            running[name] = subprocess.Popen(
-                [a.python, "-m", "agents.mini_swe_agent.run", a.task_id, out,
-                 "--gpu", a.gpu, "--label", a.label,
-                 "--max-jobs", str(max_jobs), *passthrough],
-                stdout=log, stderr=subprocess.STDOUT)
-        time.sleep(a.stagger)
-    reap(1)
+        else:
+            todo.append((name, out))
+
+    started = threading.Lock()  # one start at a time, --stagger apart
+
+    def run(name, out):
+        with started:
+            print(f"== {name}: start -> {out}", flush=True)
+            with open(out_dir / f"{name}.log", "w") as log:
+                p = subprocess.Popen(
+                    [a.python, "-m", "agents.mini_swe_agent.run", a.task_id,
+                     out, "--gpu", a.gpu, "--label", a.label, *passthrough],
+                    stdout=log, stderr=subprocess.STDOUT)
+            time.sleep(a.stagger)
+        print(f"== {name}: done (exit {p.wait()})", flush=True)
+
+    # At most parallel runs at once; result() re-raises a thread's error.
+    with ThreadPoolExecutor(max_workers=parallel) as pool:
+        for future in [pool.submit(run, *job) for job in todo]:
+            future.result()
 
 
 if __name__ == "__main__":

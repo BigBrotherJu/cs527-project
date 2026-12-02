@@ -368,6 +368,7 @@ class TaskConfig:
     visible_tests: list[str]  # pytest arguments
     hidden_test_dir: str     # where evaluation copies the hidden tests
     build_cmd: str           # compiles the task's JIT module
+    max_jobs: int            # compile jobs that keep build_cmd busy
     profile: Profile
 
     @classmethod

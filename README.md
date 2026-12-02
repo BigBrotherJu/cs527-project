@@ -118,6 +118,7 @@ eval/            evaluation only: ref.patch (the upstream diff), test_hidden_*.p
 | `visible_tests` | upstream tests that reach the kernel. The agent's `run_tests` and the correctness evaluation run them; the image build runs them once, then `bench_task.py`, so compiled JIT modules and cubins are in the image | `image.build`, `evaluation.correctness`, `run_tests` |
 | `hidden_test_dir` | directory of the repository into which evaluation copies the hidden tests, next to the visible ones so both run under the same `conftest.py` | `evaluation.correctness` |
 | `build_cmd` | compiles the JIT module of the task's kernel. It runs in the agent's GPU-less container before each `buildrun` command, and in evaluation before the GPU steps, so the GPU work only loads the module | the `buildrun` command, `evaluation.correctness`, `evaluation.perf` |
+| `max_jobs` | how many compile jobs `build_cmd` can keep busy: its compile units that take long. More jobs than that leave cores idle, so it sets how many agents share a machine's cores | the agent's builds (`MAX_JOBS`), `run_many` (agents at a time: cores / `max_jobs`) |
 | `profile.kernel` | `ncu -k` regex: the kernels the task is about, for profiling tools | profiling tools, e.g. an experiment's `profile` command |
 | `profile.shape` | shape in `task/shapes.json` to profile when none is named | profiling tools |
 
@@ -210,10 +211,10 @@ This installs mini-swe-agent 2.4.6 (and `mcp`, which litellm needs at run time) 
 
 ```bash
 ~/mswea/bin/python -m agents.mini_swe_agent.run_many <task_id> <gpu> <runs> [out_root] [options] [-- run options]
-~/mswea/bin/python -m agents.mini_swe_agent.run_many c3f7334d4 0 3 ~/runs --parallel 3 -- -c model.model_kwargs.reasoning_effort=medium
+~/mswea/bin/python -m agents.mini_swe_agent.run_many c3f7334d4 0 3 ~/runs -- -c model.model_kwargs.reasoning_effort=medium
 ```
 
-`--parallel N` runs N agents at a time, each compiling with cores/N jobs; `--label` names the runs (`<label>-<k>`, default `agent`) and groups them in evaluation summaries. Options after `--` go to `agents.mini_swe_agent.run` (one run): `-c` specs for mini-swe-agent's config (see [The reference agent](#the-reference-agent)), `--keep-work`, and `--gpu-host user@host ssh_key` (see [Compiling on a separate machine](#compiling-on-a-separate-machine)). A run that already has `meta.json` is skipped, so the command can be restarted.
+Each agent compiles with the task's `max_jobs` jobs, and cores / `max_jobs` agents run at a time; `--label` names the runs (`<label>-<k>`, default `agent`) and groups them in evaluation summaries. Options after `--` go to `agents.mini_swe_agent.run` (one run): `-c` specs for mini-swe-agent's config (see [The reference agent](#the-reference-agent)), `--keep-work`, and `--gpu-host user@host ssh_key` (see [Compiling on a separate machine](#compiling-on-a-separate-machine)). A run that already has `meta.json` is skipped, so the command can be restarted.
 
 Each run directory `<out_root>/<task>/<label>-<k>/` holds:
 

@@ -107,14 +107,12 @@ class Workspace:
     """One run's work directories and dispatcher (see the module doc)."""
 
     def __init__(self, task, gpu, out, *, policy=None, bins=(),
-                 max_jobs=None, keep_work=False):
+                 keep_work=False):
         """gpu: the core.Gpu that runs the GPU work, here or on another host
           (core.RemoteHost); the agent's container runs here either way.
         policy: the dispatcher's Policy (default: any command).
         bins: host directories of extra commands, put first on the agent's
           PATH, before buildrun and the placeholders.
-        max_jobs: parallel compile jobs for the agent's builds (default: all
-          cores; lower it when agents run concurrently).
         keep_work: keep the work directories (<out>/work) after the run."""
         task.check_gpu(gpu)
         self.task, self.gpu, self.out = task, gpu, Path(out).resolve()
@@ -138,10 +136,11 @@ class Workspace:
         # The agent's container has no GPU to detect the target from. Given
         # the compute capability without a suffix (e.g. 9.0), FlashInfer adds
         # the suffix (a, f or none) as it does for a detected GPU, so these
-        # builds match the image's warmed JIT cache.
+        # builds match the image's warmed JIT cache. MAX_JOBS: the compile
+        # jobs the task's build can keep busy (task.toml).
         self.build_env = {"FLASHINFER_CUDA_ARCH_LIST": gpu.compute_cap,
                           "FLASHINFER_JIT_DEBUG": "0",
-                          "MAX_JOBS": str(max_jobs or os.cpu_count())}
+                          "MAX_JOBS": str(task.config.max_jobs)}
         # Commands for the agent's PATH, in order: extra ones first.
         self.bins = {f"{Container.EXTRA_BIN}{i}": Path(b).resolve()
                      for i, b in enumerate(bins)}
