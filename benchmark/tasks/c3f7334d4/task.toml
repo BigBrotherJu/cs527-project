@@ -12,9 +12,8 @@ ci_image = """\
   docker.io/flashinfer/flashinfer-ci-cu129@sha256:\
   b0181ed5707140c87a06834ca07676f20e1c212c2c63e58712a8cf6dfdf312c6"""
 
-# _SUPPORTED_SM of the upstream tests/moe/test_bgmv_moe.py; the hidden test uses
-# the same set. The kernel also compiles for SM120, but every bgmv test skips
-# there.
+# _SUPPORTED_SM of the upstream tests/moe/test_bgmv_moe.py. The kernel also
+# compiles for SM120, but every bgmv test skips there.
 supported_sm = [90, 100, 103]
 
 # test_moe_lora_delta skips below SM100.

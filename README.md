@@ -89,13 +89,14 @@ agents/                        reference agents, built on benchmark/agent_env
     run.py                     one mini-swe-agent run (also a function, run_agent())
     run_many.py                several runs of a task, in parallel
     config.yaml                mini-swe-agent's config: templates, model, limits
+docs/adding-a-task.md          how to choose, write and validate a new task
 pyproject.toml                 the package: benchmark and agents, with the tasks as package data
 local-results/                 results kept locally (not in git)
 ```
 
 ## Task format
 
-Each task is a directory `benchmark/tasks/<id>/`, named after the short hash of its upstream commit:
+Each task is a directory `benchmark/tasks/<id>/`, named after the short hash of its upstream commit. To add one, follow [docs/adding-a-task.md](docs/adding-a-task.md), which explains the choices behind these files (upstream change, prompt, benchmark, shapes, hidden tests) and how to validate a task.
 
 ```
 task.toml        the task's configuration (below)
