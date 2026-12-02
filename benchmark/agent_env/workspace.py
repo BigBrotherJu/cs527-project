@@ -61,7 +61,7 @@ the command with `buildrun`:
 
     buildrun pytest {test} -x
     buildrun python {bench}           # median GPU time per shape
-    buildrun python {bench} --check   # also check the results
+    buildrun python {bench} --check   # also check that the results are correct
     buildrun 'python {bench} | tail'  # quote a pipeline
     buildrun ncu -k regex:KERNEL --launch-count 1 python {bench} \\
         --shapes {scratch}/one_shape.json
