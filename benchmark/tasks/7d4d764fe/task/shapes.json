@@ -1,0 +1,20 @@
+{
+  "_comment": "Agent-visible benchmark shapes for bgmv_moe_shrink: the CONFIGS of the upstream benchmarks/bench_bgmv_moe.py (Large MoE hidden 3072 and Nemotron-Nano-3-30B-A3B hidden 2688), same names. hidden is feat_in, rank is feat_out; num_pairs = tokens * top_k.",
+  "defaults": {"rank": 32, "num_experts": 128, "top_k": 2, "num_loras": 8, "num_slices": 1, "dtype": "bfloat16", "per_pair_input": false},
+  "shapes": [
+    {"name": "Decode-1tok-LargeMoE",     "hidden": 3072, "tokens": 1},
+    {"name": "Decode-4tok-LargeMoE",     "hidden": 3072, "tokens": 4},
+    {"name": "Decode-8tok-LargeMoE",     "hidden": 3072, "tokens": 8},
+    {"name": "Decode-32tok-LargeMoE",    "hidden": 3072, "tokens": 32},
+    {"name": "Prefill-256tok-LargeMoE",  "hidden": 3072, "tokens": 256},
+    {"name": "Prefill-512tok-LargeMoE",  "hidden": 3072, "tokens": 512},
+    {"name": "Prefill-1024tok-LargeMoE", "hidden": 3072, "tokens": 1024},
+    {"name": "Decode-1tok-Nemotron",     "hidden": 2688, "tokens": 1},
+    {"name": "Decode-4tok-Nemotron",     "hidden": 2688, "tokens": 4},
+    {"name": "Decode-8tok-Nemotron",     "hidden": 2688, "tokens": 8},
+    {"name": "Decode-32tok-Nemotron",    "hidden": 2688, "tokens": 32},
+    {"name": "Prefill-256tok-Nemotron",  "hidden": 2688, "tokens": 256},
+    {"name": "Prefill-512tok-Nemotron",  "hidden": 2688, "tokens": 512},
+    {"name": "Prefill-1024tok-Nemotron", "hidden": 2688, "tokens": 1024}
+  ]
+}

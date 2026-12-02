@@ -1,0 +1,18 @@
+{
+  "_comment": "Evaluation-only benchmark shapes for bgmv_moe_shrink: hidden sizes, ranks, token counts, top-k, slice counts, per_pair_input and dtype the agent never timed. Corners where a naive change can regress: 34 pairs (just above the 32-pair decode boundary), per_pair_input at decode size, and the prefill sizes.",
+  "defaults": {"num_experts": 128, "top_k": 2, "num_loras": 8, "num_slices": 1, "dtype": "bfloat16", "per_pair_input": false},
+  "shapes": [
+    {"name": "r16-h768-t4",          "rank": 16, "hidden": 768,   "tokens": 4},
+    {"name": "r64-h4096-t2",         "rank": 64, "hidden": 4096,  "tokens": 2},
+    {"name": "r32-h7168-t8",         "rank": 32, "hidden": 7168,  "tokens": 8},
+    {"name": "r32-h28672-t1",        "rank": 32, "hidden": 28672, "tokens": 1},
+    {"name": "r8-h5120-t16",         "rank": 8,  "hidden": 5120,  "tokens": 16},
+    {"name": "r16-h14336-t4-fp16",   "rank": 16, "hidden": 14336, "tokens": 4, "dtype": "float16"},
+    {"name": "r32-h2048-t4-top8",    "rank": 32, "hidden": 2048,  "tokens": 4, "top_k": 8},
+    {"name": "r32-h2048-t8-2slc",    "rank": 32, "hidden": 2048,  "tokens": 8, "num_slices": 2},
+    {"name": "r32-h3072-t8-ppi",     "rank": 32, "hidden": 3072,  "tokens": 8, "per_pair_input": true},
+    {"name": "r32-h3072-t17",        "rank": 32, "hidden": 3072,  "tokens": 17},
+    {"name": "r16-h1856-t64",        "rank": 16, "hidden": 1856,  "tokens": 64},
+    {"name": "r64-h2816-t2048",      "rank": 64, "hidden": 2816,  "tokens": 2048}
+  ]
+}

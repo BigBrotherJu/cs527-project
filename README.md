@@ -8,7 +8,7 @@ It is unrelated to FlashInfer's own [FlashInfer-Bench](https://github.com/flashi
 
 Each task is a performance commit merged into FlashInfer. The agent starts from the commit's parent, is told the hotspot and the bottleneck, and has to make the kernel faster without breaking it; the upstream commit serves as the reference solution.
 
-**Status:** one task, `c3f7334d4`, validated on H100 (SM90).
+**Status:** two tasks, both validated on H100 (SM90): `c3f7334d4` (MoE BGMV expand, W-load coalescing) and `7d4d764fe` (MoE BGMV shrink at decode batch sizes; reference speedup about 1.83x on the visible and 2.71x on the hidden shapes, gained only on the decode shapes).
 
 ## Contents
 
@@ -134,7 +134,7 @@ eval/            evaluation only: ref.patch (the upstream diff), test_hidden_*.p
 
 ### Architectures
 
-Images are per GPU architecture, `kernel-task/<id>:sm<arch>` (`sm90` on H100), because the compiled kernels in an image serve only the architecture they were built on. Build a task once on each architecture you need. Results (baseline, reference and agent alike) hold for one architecture and are never mixed across architectures; the summaries refuse results from different devices. `c3f7334d4` has been validated on SM90 only; its SM10x path is wired up but untested.
+Images are per GPU architecture, `kernel-task/<id>:sm<arch>` (`sm90` on H100), because the compiled kernels in an image serve only the architecture they were built on. Build a task once on each architecture you need. Results (baseline, reference and agent alike) hold for one architecture and are never mixed across architectures; the summaries refuse results from different devices. `c3f7334d4` and `7d4d764fe` have been validated on SM90 only; their SM10x path is wired up but untested.
 
 ### Build a task image
 

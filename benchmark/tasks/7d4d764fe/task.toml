@@ -1,0 +1,41 @@
+# Fields are described in README.md (Task format).
+
+title = "Decode-path parallelism in the MoE BGMV shrink kernel"
+upstream_pr = "https://github.com/flashinfer-ai/flashinfer/pull/3535"
+pr_created_at = 2026-06-08T05:54:52Z
+pr_merged_at = 2026-09-29T23:33:53Z
+
+ref_commit = "7d4d764fe2df64588d5fdbb74484c404bce63196"
+
+# flashinfer/flashinfer-ci-cu129:20260822-9a0e83b, linux/amd64 digest.
+ci_image = """\
+  docker.io/flashinfer/flashinfer-ci-cu129@sha256:\
+  b0181ed5707140c87a06834ca07676f20e1c212c2c63e58712a8cf6dfdf312c6"""
+
+# _SUPPORTED_SM of the upstream tests/moe/test_bgmv_moe.py. The kernel also
+# compiles for SM120, but every bgmv test skips there.
+supported_sm = [90, 100, 103]
+
+# test_moe_lora_delta skips below SM100. test_bgmv_moe_lora_delta.py reaches
+# the shrink kernel's per_pair_input mode.
+visible_tests = [
+  "tests/moe/test_bgmv_moe.py",
+  "tests/moe/test_bgmv_moe_lora_delta.py",
+  "tests/moe/test_trtllm_gen_fused_moe.py::test_moe_lora_delta",
+]
+
+hidden_test_dir = "tests/moe"
+
+build_cmd = """\
+  python -c 'from flashinfer.jit.bgmv_moe import gen_bgmv_moe_module; \
+  gen_bgmv_moe_module().build_and_load()'"""
+
+# The module's six kernel instantiations take long to compile; the seventh
+# unit, the Python binding, is quick.
+max_jobs = 6
+
+[profile]
+kernel = "shrink"
+# A decode shape (16 pairs) on which the kernel's grid leaves most SMs idle;
+# its kernel time is tens of microseconds, well above launch overhead.
+shape = "Decode-8tok-LargeMoE"
