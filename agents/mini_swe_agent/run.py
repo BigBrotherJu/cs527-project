@@ -176,7 +176,11 @@ def record(ws, agent, label, config, wall, meta_extra, error=None):
     messages = agent.messages if agent else []
     exit_status = (messages[-1].get("extra", {}).get("exit_status")
                    if messages else None)
-    policy_meta = ws.policy.metadata(out)
+    try:
+        policy_meta = ws.policy.metadata(out)
+    except Exception as e:  # noqa: BLE001
+        # A policy's bug must not lose the run's meta.json.
+        policy_meta = {"metadata_error": repr(e)}
     agent_cost = agent.cost if agent else 0
     policy_cost = policy_meta.get("policy_cost", 0)
     meta = {

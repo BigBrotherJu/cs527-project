@@ -224,7 +224,7 @@ Each run directory `<out_root>/<task>/<label>-<k>/` holds:
 | `steps/NNN.patch` | the code after step NNN, whenever it changed |
 | `final.patch` | the code when the run ended: what is evaluated |
 | `buildrun_calls.jsonl` | one line per `buildrun` command: the command, build, GPU-queue and GPU seconds, exit code |
-| `meta.json` | label, model, steps, exit status, `error` (null, or what made the run fail, e.g. no image or a model API error), tokens, cost in dollars (`cost`, the sum of `agent_cost`, the model's calls for the agent, and `policy_cost`, what the dispatcher's policy spent itself, e.g. on model calls), wall time, exit status, GPU use (build, sync, queue and GPU seconds), the commit of this code, and any fields the dispatcher's policy adds (`Policy.metadata`) |
+| `meta.json` | label, model, steps, exit status, `error` (null, or what made the run fail, e.g. no image or a model API error), tokens, cost in dollars (`cost`, the sum of `agent_cost`, the model's calls for the agent, and `policy_cost`, what the dispatcher's policy spent itself, e.g. on model calls), wall time, exit status, GPU use (build, sync, queue and GPU seconds), the commit of this code, and any fields the dispatcher's policy adds (`Policy.metadata`; if that fails, `metadata_error` instead) |
 
 Experiments can also start a run from Python with `agents.mini_swe_agent.run.run_agent()`, which takes the config, the dispatcher's policy, the task text and extra commands for the agent's PATH as arguments. An experiment can use it, for example, to restrict what the agent can run on the GPU.
 
