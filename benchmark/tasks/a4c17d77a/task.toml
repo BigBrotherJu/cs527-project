@@ -18,29 +18,32 @@ ci_image = """\
 # path. Of the GPUs the experiment uses, that is H100.
 supported_sm = [90]
 
-# The NVFP4-KV tests of the upstream files with an fp16 query and head_dim
-# 128: 16 paged and 8 ragged batch prefill cases, 72 tensor-core decode cases
-# and 4 single prefill cases. The batch ones share one FA2 module with the
-# benchmark; single prefill builds one more small module. Their references
-# also build the fp16 head_dim-128 single prefill and single decode modules.
-visible_tests = [
-  "tests/attention/test_batch_prefill_kernels.py",
-  "tests/attention/test_batch_decode_kernels.py",
-  "tests/attention/test_single_prefill.py",
-  "-k",
-  "nvfp4 and (q_dtype0-128 or q_dtype0-False)",
-]
+# The task's own NVFP4-KV tests (task/test_visible_nvfp4.py, 128 cases:
+# paged and ragged batch prefill, single prefill and tensor-core decode, fp16
+# query, head_dim 128, the page sizes, batch sizes and lengths of the
+# upstream NVFP4 tests). They run only on the two modules build_cmd compiles.
+# The upstream test files are not used: their warm-up fixtures and
+# tests/attention/conftest.py's prebuild compile about 60 FA2 modules
+# unrelated to NVFP4, which every edit of prefill.cuh made stale, so each
+# visible test run recompiled them on the GPU host. A path outside tests/
+# loads none of the repository's conftest.py files; the evaluation still runs
+# the upstream tests' NVFP4 coverage through the hidden tests.
+visible_tests = ["/task/test_visible_nvfp4.py", "-p", "no:cacheprovider"]
 
 hidden_test_dir = "tests/attention"
 
-# The FA2 batch prefill module that both wrappers use for an fp16 query and
-# an NVFP4 (uint8) paged KV cache at head_dim 128.
+# The two modules the visible tests and bench_task.py need, for an fp16
+# query and an NVFP4 (uint8) KV cache at head_dim 128: FA2 batch prefill
+# (both wrappers, and tensor-core decode) and FA2 single prefill.
 build_cmd = """\
   python -c 'import torch; \
-  from flashinfer.jit.attention.modules import gen_batch_prefill_module; \
+  from flashinfer.jit.attention.modules import gen_batch_prefill_module, \
+  gen_single_prefill_module; \
   gen_batch_prefill_module("fa2", torch.float16, torch.uint8, \
   torch.float16, torch.int32, 128, 128, 0, False, False, False\
-  ).build_and_load()'"""
+  ).build_and_load(); \
+  gen_single_prefill_module("fa2", torch.float16, torch.uint8, \
+  torch.float16, 128, 128, 0, False, False, False).build_and_load()'"""
 
 # The module's four paged and four ragged kernel files (one per mask mode)
 # take long to compile; the planner and the Python binding are quick.

@@ -12,10 +12,10 @@ How to choose and write a new task. [README.md](../README.md) (Task format) is t
 
 ## 2. `task.toml`
 
-- **`build_cmd`** compiles only the task's module, and must succeed in the agent's read-only container: it may write only to the repository and the JIT cache.
+- **`build_cmd`** compiles the modules the visible tests and `bench_task.py` load, and nothing else, and must succeed in the agent's read-only container: it may write only to the repository and the JIT cache. Every module those runs load must be in it: a module it leaves out is compiled on the GPU host, while the run holds the GPU, after every edit of a header it includes.
 - **`max_jobs`** is the number of the module's compile units that take long (count its `.cu` files; a quick unit such as a Python binding does not count). ninja cannot use more jobs than that, and the launchers run cores / `max_jobs` agents at a time.
 - **`profile.kernel`** is an `ncu -k` regex that matches the task's kernels and nothing else. **`profile.shape`** is the name of a visible shape on which the kernel's real bottleneck shows, large enough not to be dominated by launch overhead.
-- **`visible_tests`** are pytest arguments (files or node ids). Say in a comment which of them skip on which architecture.
+- **`visible_tests`** are pytest arguments (files or node ids). Say in a comment which of them skip on which architecture. They must not compile modules unrelated to the task: an upstream test file's warm-up fixture (e.g. `warmup_jit`, which builds a whole grid of dtypes and head sizes whatever `-k` selects) or `tests/attention/conftest.py`'s prebuild (which picks modules by test function, not by the selected parameters) can pull in dozens of modules, all recompiled on the GPU host after each kernel edit. Check the image's JIT cache after the warm-up: it should hold only the modules of `build_cmd`. If the upstream tests cannot be narrowed to those, write the task's own test file in `task/` (e.g. `task/test_visible_<name>.py`, visible to the agent at `/task`) with its own reference and use `["/task/test_visible_<name>.py", "-p", "no:cacheprovider"]`: outside `tests/`, pytest loads none of the repository's `conftest.py` files (rootdir `/task`, read-only, hence no cache). The upstream tests still run in evaluation through the hidden tests.
 - **`hidden_test_dir`** is the directory of the upstream tests, so the hidden tests run under the same `conftest.py`.
 
 ## 3. `task/TASK.md` (the prompt)
