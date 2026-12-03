@@ -12,12 +12,15 @@ meta.json (e.g. from agents/mini_swe_agent). <eval_dir> gets base/ and <run>/
 (correctness.py), perf/ (perf.py), and summary.md / runs.csv
 (summarize_runs.py).
 Evaluations that finished (status.txt exists) are kept, so the script can be
-restarted; an interrupted one is redone, and perf is always rerun. A run is
+restarted; an interrupted one is redone, and perf is always rerun. Perf times
+each patch's build from its correctness evaluation (committed as a temporary
+image, removed at the end) instead of building it again. A run is
 correct when every step in its status.txt passed and every test has the same
 outcome as in the baseline.
 """
 
 import argparse
+import hashlib
 import json
 import shutil
 import subprocess
@@ -43,9 +46,17 @@ def main():
     eval_dir = a.eval_dir.resolve()
     eval_dir.mkdir(parents=True, exist_ok=True)
 
+    # correctness.run commits each patch's build as an image; perf times
+    # that build instead of building it again. The tag names <eval_dir>, so
+    # another evaluation's leftover image is never taken for this one's.
+    tag = hashlib.sha1(str(eval_dir).encode()).hexdigest()[:8]
+
+    def image(name):
+        return f"{task.image_name}:eval-{tag}-{name}"
+
     base = eval_dir / "base"
     if not (base / STATUS).exists():
-        correctness.run(task, gpu, "none", base)
+        correctness.run(task, gpu, "none", base, image=image("base"))
 
     timed = [("base", "none"), ("ref", str(task.ref_patch))]
     for meta in sorted(a.runs_dir.glob("*/meta.json")):
@@ -63,16 +74,30 @@ def main():
         result = eval_dir / run.name
         if not (result / STATUS).exists():
             print(f"== {run.name}: correctness", flush=True)
-            correctness.run(task, gpu, patch, result, base)
+            correctness.run(task, gpu, patch, result, base,
+                            image=image(run.name))
         if verdict(result) == "correct":
             timed.append((run.name, str(patch)))
         else:
             print(f"== {run.name}: incorrect, left out of perf", flush=True)
+            gpu.host.docker("rmi", image(run.name), capture_output=True,
+                            check=False)
 
     print(f"== perf: {len(timed)} arms", flush=True)
     shutil.rmtree(eval_dir / "perf", ignore_errors=True)
-    perf.run(task, gpu, eval_dir / "perf", a.rounds, timed,
-             **perf.clock_kwargs(a))
+    # An arm whose image is gone (e.g. its correctness ran in an earlier,
+    # interrupted invocation) is patched and built again.
+    built = {name: image(name) for name, _ in timed
+             if gpu.host.docker("image", "inspect", image(name),
+                                capture_output=True,
+                                check=False).returncode == 0}
+    try:
+        perf.run(task, gpu, eval_dir / "perf", a.rounds, timed, built=built,
+                 **perf.clock_kwargs(a))
+    finally:
+        for name, _ in timed:
+            gpu.host.docker("rmi", image(name), capture_output=True,
+                            check=False)
 
     summary = subprocess.run(
         [sys.executable, "-m", "benchmark.evaluation.summarize_runs",

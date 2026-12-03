@@ -56,10 +56,15 @@ def default_clock(gpu, kind):
         return None
 
 
-def run(task, gpu, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
-        mem_clock=None, nvsmi="sudo nvidia-smi"):
+def run(task, gpu, out, rounds, arms, *, built=None, lock_clocks=True,
+        sm_clock=None, mem_clock=None, nvsmi="sudo nvidia-smi"):
     """Time <arms>, a list of (name, patch|"none"), on <gpu> (of this host)
-    into <out>."""
+    into <out>.
+
+    built: {name: image} of arms already patched and built in that image
+    (correctness.run's image); they start from it, so the build is a no-op.
+    """
+    built = built or {}
     require_local(gpu)
     task.check_gpu(gpu)
     docker = gpu.host.docker
@@ -80,13 +85,18 @@ def run(task, gpu, out, rounds, arms, *, lock_clocks=True, sm_clock=None,
             (out / name).mkdir(exist_ok=True)
             docker("run", "-d", "--name", c, "--network", "none",
                    *gpu.docker_args(), *mounts,
-                   "-w", Container.REPO_DIR, task.warmed_image(gpu),
+                   "-w", Container.REPO_DIR,
+                   built.get(name) or task.warmed_image(gpu),
                    "sleep", "infinity", stdout=subprocess.DEVNULL)
             containers.append(c)
-            print(f"== {name}: prepare + build", flush=True)
-            docker("exec", c, "bash", f"{Container.EVAL_BIN}/prepare.sh",
-                   patch_arg, f"{Container.EVAL_OUT}/{name}",
-                   timeout=STEP_TIMEOUT)
+            if name in built:
+                # Already patched; the build below only confirms it.
+                print(f"== {name}: build (from {built[name]})", flush=True)
+            else:
+                print(f"== {name}: prepare + build", flush=True)
+                docker("exec", c, "bash", f"{Container.EVAL_BIN}/prepare.sh",
+                       patch_arg, f"{Container.EVAL_OUT}/{name}",
+                       timeout=STEP_TIMEOUT)
             with open(out / name / "build.log", "w") as log:
                 docker("exec", c, "bash", "-c", task.config.build_cmd,
                        stdout=log, stderr=subprocess.STDOUT,

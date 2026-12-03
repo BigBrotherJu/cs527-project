@@ -37,9 +37,12 @@ class StepTimeout(Exception):
     pass
 
 
-def run(task, gpu, patch, out, base=None):
+def run(task, gpu, patch, out, base=None, image=None):
     """Evaluate <patch> on <gpu> (of this host) into <out>; returns
-    test_counts.py's exit code (1 if any test differs from <base>)."""
+    test_counts.py's exit code (1 if any test differs from <base>).
+
+    image: if given, the container is committed as this image once the patch
+    is built, before any test runs, so perf.py can time the same build."""
     require_local(gpu)
     task.check_gpu(gpu)
     out = Path(out).resolve()
@@ -80,6 +83,9 @@ def run(task, gpu, patch, out, base=None):
                    f"{Container.EVAL_OUT}")
         if (step("prepare", prepare) == 0
                 and step("build", task.config.build_cmd) == 0):
+            if image:
+                gpu.host.docker("commit", eval_container, image,
+                                stdout=subprocess.DEVNULL)
             # A failed copy shows up as a failing hidden_tests step.
             gpu.host.docker("exec", eval_container, "bash", "-c",
                    f"cp {Container.EVAL_TASK}/test_hidden_*.py {hidden_dir}/",
